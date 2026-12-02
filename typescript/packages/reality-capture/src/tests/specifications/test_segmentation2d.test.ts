@@ -42,6 +42,8 @@ describe("Segmentation2DOutputsSchema", () => {
       polygons3D: "polygons3DId",
       polygons3DAs3DTiles: "polygons3DTilesId",
       polygons3DAsGeoJSON: "polygons3DGeoJSONId",
+      segmentation3D: "segmentation3DId",
+      segmentedModel3D: "segmentedModel3DId",
     };
     expect(() => Segmentation2DOutputsSchema.parse(valid)).not.to.throw();
   });
@@ -138,5 +140,7 @@ describe("Segmentation2DOutputsCreate enum", () => {
     expect(Segmentation2DOutputsCreate.POLYGONS3D).to.equal("polygons3D");
     expect(Segmentation2DOutputsCreate.POLYGONS3D_AS_3DTILES).to.equal("polygons3DAs3DTiles");
     expect(Segmentation2DOutputsCreate.POLYGONS3D_AS_GEOJSON).to.equal("polygons3DAsGeoJSON");
+    expect(Segmentation2DOutputsCreate.SEGMENTATION3D).to.equal("segmentation3D");
+    expect(Segmentation2DOutputsCreate.SEGMENTED_MODEL_3D).to.equal("segmentedModel3D");
   });
 });

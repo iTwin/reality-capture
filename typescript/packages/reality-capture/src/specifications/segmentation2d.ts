@@ -3,7 +3,9 @@ import { z } from "zod";
 export enum Segmentation2DOutputsCreate {
   SEGMENTATION2D = "segmentation2D",
   SEGMENTED_PHOTOS = "segmentedPhotos",
-  LINES3D = "lines3D",
+  SEGMENTATION3D = "segmentation3D",
+  SEGMENTED_MODEL_3D = "segmentedModel3D",
+  LINES3D =  "lines3D",
   LINES3D_AS_3DTILES = "lines3DAs3DTiles",
   LINES3D_AS_GEOJSON = "lines3DAsGeoJSON",
   POLYGONS3D = "polygons3D",
@@ -50,6 +52,12 @@ export const Segmentation2DOutputsSchema = z.object({
   polygons3DAsGeoJSON: z.string()
     .optional()
     .describe("Reality data id of 3D polygons as GeoJSON file, polygons3d output must be defined"),
+  segmentedModel3D: z.string()
+    .optional()
+    .describe("Reality data id of input 3D model segmented with the 2D segmentation results"),
+  segmentation3D: z.string()
+    .optional()
+    .describe("Reality data id of ContextScene, pointing to a segmented 3D model generated from the 2D segmentation results"),
 });
 export type Segmentation2DOutputs = z.infer<typeof Segmentation2DOutputsSchema>;
 
