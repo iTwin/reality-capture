@@ -1,5 +1,11 @@
 # Change Log - @itwin/reality-capture
 
+## 1.11.0
+
+### Minor Changes
+
+- 7bdb791: Add thermal map options to OrthoDSM exports.
+
 ## 1.10.5
 
 ### Patch Changes
