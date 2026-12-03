@@ -1,4 +1,4 @@
-from reality_capture.service.job import Job
+from reality_capture.service.job import Job, JobCreate, JobType, Service
 from reality_capture.specifications.calibration import CalibrationSpecifications
 from reality_capture.specifications.change_detection import ChangeDetectionSpecifications
 from reality_capture.specifications.constraints import ConstraintsSpecifications
@@ -24,11 +24,12 @@ from reality_capture.specifications.clearance_footprint import ClearanceFootprin
 from reality_capture.specifications.point_cloud_conversion import PointCloudConversionSpecifications
 from reality_capture.specifications.point_cloud_optimization import PCOptimizationSpecifications
 from reality_capture.specifications.mesh_sampling import MeshSamplingSpecifications
-from reality_capture.specifications.mesh_optimization import MeshOptimizationSpecifications
+from reality_capture.specifications.mesh_optimization import MeshOptimizationSpecifications, MeshOptimizationSpecificationsCreate
 from reality_capture.specifications.tile_map_optimization import TileMapOptimizationSpecifications
 from reality_capture.specifications.vector_optimization import VectorOptimizationSpecifications
 #from reality_capture.specifications.cs_tiler import ContextSceneTilerSpecifications
 import pytest
+from pydantic import ValidationError
 from unittest.mock import patch, MagicMock
 import reality_capture.service.job as job_module
 
@@ -460,6 +461,26 @@ class TestJobValidator:
         job = Job(**j)
         assert isinstance(job.specifications, MeshOptimizationSpecifications)
         assert job.model_dump(mode="json", by_alias=True)["specifications"] == j["specifications"]
+
+    @pytest.mark.parametrize("options, serialized_options", [
+        (None, None),
+        ({"outputCrs": "EPSG:4978"}, {"outputFormat": None, "outputCrs": "EPSG:4978"}),
+        ({"outputFormat": "3DTiles_1.1", "outputCrs": "EPSG:4978"},
+         {"outputFormat": "3DTiles_1.1", "outputCrs": "EPSG:4978"}),
+    ])
+    def test_create_mesh_optimization_uses_correct_specifications(self, options, serialized_options):
+        j = JobCreate(type=JobType.MESH_OPTIMIZATION, iTwinId="itwin",
+                      specifications={"inputs": {"meshes": ["mesh"]}, "options": options})
+        assert isinstance(j.specifications, MeshOptimizationSpecificationsCreate)
+        assert j.get_appropriate_service() == Service.CONVERSION
+        data = j.model_dump(mode="json", by_alias=True)
+        assert data["specifications"] == {"inputs": {"meshes": ["mesh"]}, "options": serialized_options}
+
+    def test_create_mesh_optimization_rejects_mesh_sampling_format(self):
+        with pytest.raises(ValidationError):
+            JobCreate(type=JobType.MESH_OPTIMIZATION, iTwinId="itwin", specifications={
+                "inputs": {"meshes": ["mesh"]}, "options": {"outputFormat": "3DTilesGLBC"}
+            })
 
     def test_validation_tm_optim(self):
         j = self.j_base.copy()

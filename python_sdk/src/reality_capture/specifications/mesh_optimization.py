@@ -9,10 +9,7 @@ class MeshOptimizationInputs(BaseModel):
 
 
 class MeshOptimizationFormat(Enum):
-    THREE_D_TILES_1_0 = "3DTiles_1.0"
     THREE_D_TILES_1_1 = "3DTiles_1.1"
-    THREE_D_TILES_2_0 = "3DTiles_2.0"
-    I3S_1_8 = "I3S_1.8"
 
 
 class MeshOptimizationOptions(BaseModel):

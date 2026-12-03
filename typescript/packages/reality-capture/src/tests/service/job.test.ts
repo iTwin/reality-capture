@@ -16,7 +16,7 @@ import {
   JobResponseSchema,
 } from "../../service/job";
 import { ImportPCOutputsCreate } from "../../specifications/import_point_cloud"; // TODO : mock?
-import { MeshOptimizationFormat } from "../../specifications/mesh_optimization";
+import { MeshOptimizationFormat, MeshOptimizationOptionsSchema } from "../../specifications/mesh_optimization";
 
 describe("getAppropriateService", () => {
   it("should return Service.MODELING for PRODUCTION", () => {
@@ -58,6 +58,12 @@ describe("JobState Enum", () => {
 });
 
 describe("JobCreateSchema", () => {
+  it("rejects unsupported mesh optimization output formats", () => {
+    for (const format of ["3DTiles_1.0", "3DTiles_2.0", "I3S_1.8"]) {
+      expect(MeshOptimizationOptionsSchema.safeParse({ outputFormat: format }).success).to.equal(false);
+    }
+  });
+
   it("preserves mesh optimization options and accepts null options", () => {
     const data = {
       type: JobType.MESH_OPTIMIZATION,

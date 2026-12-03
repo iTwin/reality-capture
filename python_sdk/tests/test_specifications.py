@@ -16,13 +16,9 @@ class TestSpecifications:
             "outputFormat": "3DTiles_1.1",
         }
 
-        for unsupported in (
-            MeshOptimizationFormat.THREE_D_TILES_1_0,
-            MeshOptimizationFormat.THREE_D_TILES_2_0,
-            MeshOptimizationFormat.I3S_1_8,
-        ):
-            options = MeshOptimizationOptions(outputFormat=unsupported)
-            assert options.output_format is unsupported
+        for unsupported in ("3DTiles_1.0", "3DTiles_2.0", "I3S_1.8"):
+            with pytest.raises(ValueError):
+                MeshOptimizationOptions(outputFormat=unsupported)
 
     def test_export_options_parsing(self):
         export_obj_dict = {"format": "OBJ",
