@@ -14,6 +14,17 @@ This page documents all notable changes to the ``reality_capture`` Python SDK ac
 
 ----
 
+2.10.0
+============
+
+Features
+--------
+
+- Add thermal map format, temperature unit, and no-data value options to OrthoDSM exports. (`#402 <https://github.com/iTwin/reality-capture/pull/402>`_)
+
+
+----
+
 2.9.1
 ===========
 
