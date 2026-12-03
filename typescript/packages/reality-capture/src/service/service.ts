@@ -8,7 +8,6 @@ import {
   DetectorVersionCreate,
   DetectorVersionWithLinks,
 } from "./detectors";
-import { CostEstimationCreate, CostEstimation } from "./estimation";
 import { Files } from "./files";
 import { Response } from "./response";
 import {
@@ -244,24 +243,6 @@ export class RealityCaptureService {
     }
   }
 
-  async estimateCost(
-    estimationCreate: CostEstimationCreate,
-  ): Promise<Response<CostEstimation>> {
-    const url = this._getCorrectUrl(
-      getAppropriateService(estimationCreate.type),
-    );
-    try {
-      const resp = await this._request("POST", url + "costs", { body: estimationCreate, headers: await this._getHeader("v2") });
-      return new Response(
-        resp.status,
-        null,
-        resp.data.costEstimation as CostEstimation,
-      );
-    } catch (error: any) {
-      return this._handleError<CostEstimation>(error);
-    }
-  }
-
   async getBucket(itwinId: string): Promise<Response<BucketResponse>> {
     const url = this._getModelingUrl() + `itwins/${itwinId}/bucket`;
     try {
@@ -489,7 +470,7 @@ export class RealityCaptureService {
   }
 
   async createRealityData(realityData: RealityDataCreate): Promise<Response<RealityData>> {
-    const url = this._getManagementUrl() + "reality-data";
+    const url = this._getManagementUrl() + "reality-data/";
     try {
       const resp = await this._request("POST", url, { body: realityData, headers: await this._getHeader("v1") });
       return new Response(resp.status, null, resp.data.realityData);
@@ -509,7 +490,7 @@ export class RealityCaptureService {
   }
   
   async getRealityDataList(realityDataFilter?: RealityDataFilter, prefer?: Prefer): Promise<Response<RealityDatas>> {
-    const url = this._getManagementUrl() + "reality-data";
+    const url = this._getManagementUrl() + "reality-data/";
     const params = realityDataFilter ? realityDataFilterAsParams(realityDataFilter) : undefined;
     const headers = {
       ...await this._getHeader("v1"),
