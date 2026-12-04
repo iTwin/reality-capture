@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 
 
 class MeshOptimizationInputs(BaseModel):
-    meshes: list[str] = Field(description="Reality Data IDs of the input mesh containers.")
+    meshes: list[str] = Field(min_length=1, description="Reality Data IDs of the input mesh containers.")
 
 
 class MeshOptimizationFormat(Enum):

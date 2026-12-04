@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const MeshOptimizationInputsSchema = z.object({
-  meshes: z.array(z.string()).describe("Reality Data IDs of the input mesh containers."),
+  meshes: z.array(z.string()).min(1).describe("Reality Data IDs of the input mesh containers."),
 });
 export type MeshOptimizationInputs = z.infer<typeof MeshOptimizationInputsSchema>;
 
