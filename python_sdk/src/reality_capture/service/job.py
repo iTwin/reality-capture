@@ -1,5 +1,5 @@
 import urllib.parse
-from pydantic import BaseModel, Field, ValidationInfo, field_validator
+from pydantic import BaseModel, Field, ValidationInfo, ValidatorFunctionWrapHandler, field_validator
 from datetime import datetime
 from enum import Enum
 from typing import Union, Optional, Any
@@ -122,6 +122,40 @@ class JobState(Enum):
     CANCELLED = "Cancelled"
 
 
+_CREATE_SPECIFICATION_MODELS: dict[JobType, type[BaseModel]] = {
+    JobType.CALIBRATION: CalibrationSpecificationsCreate,
+    JobType.CHANGE_DETECTION: ChangeDetectionSpecificationsCreate,
+    JobType.CONSTRAINTS: ConstraintsSpecificationsCreate,
+    JobType.EVAL_O2D: EvalO2DSpecificationsCreate,
+    JobType.EVAL_O3D: EvalO3DSpecificationsCreate,
+    JobType.EVAL_S2D: EvalS2DSpecificationsCreate,
+    JobType.EVAL_S3D: EvalS3DSpecificationsCreate,
+    JobType.EVAL_SORTHO: EvalSOrthoSpecificationsCreate,
+    JobType.FILL_IMAGE_PROPERTIES: FillImagePropertiesSpecificationsCreate,
+    JobType.GAUSSIAN_SPLATS: GaussianSplatsSpecificationsCreate,
+    JobType.IMPORT_POINT_CLOUD: ImportPCSpecificationsCreate,
+    JobType.OBJECTS_2D: Objects2DSpecificationsCreate,
+    JobType.PRODUCTION: ProductionSpecificationsCreate,
+    JobType.RECONSTRUCTION: ReconstructionSpecificationsCreate,
+    JobType.SEGMENTATION_2D: Segmentation2DSpecificationsCreate,
+    JobType.SEGMENTATION_3D: Segmentation3DSpecificationsCreate,
+    JobType.SEGMENTATION_ORTHOPHOTO: SegmentationOrthophotoSpecificationsCreate,
+    JobType.TILING: TilingSpecificationsCreate,
+    JobType.TOUCH_UP_IMPORT: TouchUpImportSpecificationsCreate,
+    JobType.TOUCH_UP_EXPORT: TouchUpExportSpecificationsCreate,
+    JobType.WATER_CONSTRAINTS: WaterConstraintsSpecificationsCreate,
+    JobType.TRAINING_S3D: TrainingS3DSpecificationsCreate,
+    JobType.CLEARANCE_CHECKER: ClearanceCheckerSpecificationsCreate,
+    JobType.CLEARANCE_FOOTPRINT: ClearanceFootprintSpecificationsCreate,
+    JobType.POINT_CLOUD_CONVERSION: PointCloudConversionSpecificationsCreate,
+    JobType.POINT_CLOUD_OPTIMIZATION: PCOptimizationSpecificationsCreate,
+    JobType.MESH_SAMPLING: MeshSamplingSpecificationsCreate,
+    JobType.MESH_OPTIMIZATION: MeshOptimizationSpecificationsCreate,
+    JobType.TILE_MAP_OPTIMIZATION: TileMapOptimizationSpecificationsCreate,
+    JobType.VECTOR_OPTIMIZATION: VectorOptimizationSpecificationsCreate,
+}
+
+
 class JobCreate(BaseModel):
     name: Optional[str] = Field(None, description="Displayable job name.", min_length=3)
     type: JobType = Field(description="Type of job.")
@@ -147,12 +181,16 @@ class JobCreate(BaseModel):
                                       "input reality data and uploading output data.",
                           alias="iTwinId")
 
-    @field_validator("specifications", mode="before")
+    @field_validator("specifications", mode="wrap")
     @classmethod
-    def validate_mesh_optimization_specifications(cls, value: Any, info: ValidationInfo):
-        if info.data.get("type") == JobType.MESH_OPTIMIZATION:
-            return MeshOptimizationSpecificationsCreate.model_validate(value)
-        return value
+    def validate_specifications(cls, value: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo):
+        if "type" not in info.data:
+            return value
+        job_type = info.data["type"]
+        model = _CREATE_SPECIFICATION_MODELS.get(job_type)
+        if model is None:
+            raise ValueError(f"Unsupported job type: {job_type}")
+        return handler(model.model_validate(value))
 
     def get_appropriate_service(self) -> Service:
         """

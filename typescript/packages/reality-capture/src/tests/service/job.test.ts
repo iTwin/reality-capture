@@ -58,6 +58,101 @@ describe("JobState Enum", () => {
 });
 
 describe("JobCreateSchema", () => {
+  const specificationsByType: Record<JobType, unknown> = {
+    [JobType.CALIBRATION]: { inputs: { scene: "scene" }, outputs: ["scene"] },
+    [JobType.CHANGE_DETECTION]: {
+      inputs: { model3DA: "a", model3DB: "b" }, outputs: ["segmentation3DA"],
+    },
+    [JobType.CLEARANCE_CHECKER]: {
+      inputs: { model3D: "model", footprints: "footprints" }, outputs: ["clearance"],
+    },
+    [JobType.CLEARANCE_FOOTPRINT]: {
+      inputs: { segmentation3D: "segmentation", objects3D: "objects" }, outputs: ["footprints"],
+    },
+    [JobType.CONSTRAINTS]: { inputs: { modelingReference: "reference" }, outputs: ["addedConstraintsInfo"] },
+    [JobType.EVAL_O2D]: { inputs: { reference: "ref", prediction: "pred" }, outputs: ["objects2D"] },
+    [JobType.EVAL_O3D]: { inputs: { reference: "ref", prediction: "pred" }, outputs: ["objects3D"] },
+    [JobType.EVAL_S2D]: { inputs: { reference: "ref", prediction: "pred" }, outputs: ["segmentation2D"] },
+    [JobType.EVAL_S3D]: { inputs: { reference: "ref", prediction: "pred" }, outputs: ["segmentation3D"] },
+    [JobType.EVAL_SORTHO]: { inputs: { reference: "ref", prediction: "pred" }, outputs: ["segmentation2D"] },
+    [JobType.FILL_IMAGE_PROPERTIES]: { inputs: { imageCollections: ["images"] }, outputs: ["scene"] },
+    [JobType.GAUSSIAN_SPLATS]: { inputs: { scene: "scene" }, outputs: ["splats"] },
+    [JobType.IMPORT_POINT_CLOUD]: { inputs: { scene: "scene" }, outputs: ["scanCollection"] },
+    [JobType.OBJECTS_2D]: { inputs: { photos: "photos" }, outputs: ["objects2D"] },
+    [JobType.PRODUCTION]: {
+      inputs: { scene: "scene", modelingReference: "reference" }, outputs: { exports: [{ format: "LAS" }] },
+    },
+    [JobType.RECONSTRUCTION]: { inputs: { scene: "scene" }, outputs: { exports: [{ format: "LAS" }] } },
+    [JobType.SEGMENTATION_2D]: { inputs: { photos: "photos" }, outputs: ["segmentation2D"] },
+    [JobType.SEGMENTATION_3D]: { inputs: { model3D: "model" }, outputs: ["segmentation3D"] },
+    [JobType.SEGMENTATION_ORTHOPHOTO]: {
+      inputs: { orthophoto: "ortho", orthophotoSegmentationDetector: "detector" }, outputs: ["segmentation2D"],
+    },
+    [JobType.TILING]: { inputs: { scene: "scene" }, outputs: ["modelingReference"] },
+    [JobType.TRAINING_S3D]: {
+      inputs: { segmentations3D: ["segmentation"], detectorName: "detector" }, outputs: ["detector"],
+    },
+    [JobType.TOUCH_UP_IMPORT]: {
+      inputs: { modelingReference: "reference", touchUpData: "data" }, outputs: ["importInfo"],
+    },
+    [JobType.TOUCH_UP_EXPORT]: { inputs: { modelingReference: "reference" }, outputs: ["touchUpData"] },
+    [JobType.WATER_CONSTRAINTS]: {
+      inputs: { modelingReference: "reference", scene: "scene" }, outputs: ["constraints"],
+    },
+    [JobType.POINT_CLOUD_CONVERSION]: { inputs: { pointCloud: "point_cloud" } },
+    [JobType.MESH_SAMPLING]: {
+      inputs: { meshes: ["mesh"] }, options: { outputFormat: "3DTilesGLBC", inputCrs: "EPSG:4978", sampling: 0.2 },
+    },
+    [JobType.MESH_OPTIMIZATION]: { inputs: { meshes: ["mesh"] }, options: { outputFormat: "3DTiles_1.1" } },
+    [JobType.POINT_CLOUD_OPTIMIZATION]: { inputs: { pointClouds: ["point_cloud"] } },
+    [JobType.VECTOR_OPTIMIZATION]: { inputs: { vectors: ["vector"] } },
+    [JobType.TILE_MAP_OPTIMIZATION]: { inputs: { tileMaps: ["tile_map"] } },
+  };
+
+  for (const [type, specifications] of Object.entries(specificationsByType)) {
+    it(`validates and preserves ${type} specifications`, () => {
+      const data = { name: "JobName", type, iTwinId: "itwin", specifications };
+      expect(JobCreateSchema.parse(data)).to.deep.equal(data);
+    });
+  }
+
+  for (const [type, specifications] of [
+    [JobType.PRODUCTION, specificationsByType[JobType.IMPORT_POINT_CLOUD]],
+    [JobType.EVAL_S3D, specificationsByType[JobType.EVAL_S2D]],
+    [JobType.CALIBRATION, specificationsByType[JobType.POINT_CLOUD_CONVERSION]],
+    [JobType.MESH_SAMPLING, specificationsByType[JobType.MESH_OPTIMIZATION]],
+  ]) {
+    it(`rejects specifications for another job type when creating ${type}`, () => {
+      const result = JobCreateSchema.safeParse({ type, iTwinId: "itwin", specifications });
+      expect(result.success).to.equal(false);
+      if (!result.success) {
+        expect(result.error.issues.every((issue) => issue.path[0] === "specifications")).to.equal(true);
+      }
+    });
+  }
+
+  it("narrows parsed specifications using the job type", () => {
+    const job = JobCreateSchema.parse({
+      type: JobType.MESH_SAMPLING, iTwinId: "itwin",
+      specifications: specificationsByType[JobType.MESH_SAMPLING],
+    });
+    if (job.type !== JobType.MESH_SAMPLING) {
+      throw new Error("Expected a mesh sampling job");
+    }
+    expect(job.specifications.options?.sampling).to.equal(0.2);
+  });
+
+  it("rejects an unsupported job type", () => {
+    const result = JobCreateSchema.safeParse({
+      type: "UnsupportedJobType", iTwinId: "itwin",
+      specifications: specificationsByType[JobType.MESH_SAMPLING],
+    });
+    expect(result.success).to.equal(false);
+    if (!result.success) {
+      expect(result.error.issues[0].path).to.deep.equal(["type"]);
+    }
+  });
+
   it("rejects unsupported mesh optimization output formats", () => {
     for (const format of ["3DTiles_1.0", "3DTiles_2.0", "I3S_1.8"]) {
       expect(MeshOptimizationOptionsSchema.safeParse({ outputFormat: format }).success).to.equal(false);
@@ -90,7 +185,7 @@ describe("JobCreateSchema", () => {
   it("should validate a correct job create schema", () => {
     const data = {
       name: "JobName",
-      type: JobType.PRODUCTION,
+      type: JobType.IMPORT_POINT_CLOUD,
       specifications: {
         inputs: { scene: "scene" },
         outputs: [ImportPCOutputsCreate.SCAN_COLLECTION],
@@ -115,7 +210,7 @@ describe("JobCreateSchema", () => {
   it("should fail if iTwinId is missing", () => {
     const data = {
       name: "JobName",
-      type: JobType.PRODUCTION,
+      type: JobType.IMPORT_POINT_CLOUD,
       specifications: {
         inputs: { scene: "scene" },
         outputs: [ImportPCOutputsCreate.SCAN_COLLECTION],
@@ -127,7 +222,7 @@ describe("JobCreateSchema", () => {
   it("should fail if name is too short", () => {
     const data = {
       name: "ab",
-      type: JobType.PRODUCTION,
+      type: JobType.IMPORT_POINT_CLOUD,
       specifications: {
         inputs: { scene: "scene" },
         outputs: [ImportPCOutputsCreate.SCAN_COLLECTION],

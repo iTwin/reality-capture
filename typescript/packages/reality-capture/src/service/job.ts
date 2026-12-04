@@ -225,59 +225,50 @@ export enum JobState {
   CANCELLED = "Cancelled",
 }
 
-const LegacyJobCreateSchema = z.object({
-  name: z.string().min(3).optional().describe("Displayable job name."),
-  type: z.nativeEnum(JobType)
-    .exclude(["MESH_OPTIMIZATION"])
-    .describe("Type of job."),
-  specifications: z
-    .union([
-      CalibrationSpecificationsCreateSchema,
-      ChangeDetectionSpecificationsCreateSchema,
-      ClearanceCheckerSpecificationsCreateSchema,
-      ClearanceFootprintSpecificationsCreateSchema,
-      ConstraintsSpecificationsCreateSchema,
-      EvalO2DSpecificationsCreateSchema,
-      EvalO3DSpecificationsCreateSchema,
-      EvalS2DSpecificationsCreateSchema,
-      EvalS3DSpecificationsCreateSchema,
-      EvalSOrthoSpecificationsCreateSchema,
-      FillImagePropertiesSpecificationsCreateSchema,
-      GaussianSplatsSpecificationsCreateSchema,
-      ImportPCSpecificationsCreateSchema,
-      Objects2DSpecificationsCreateSchema,
-      ProductionSpecificationsCreateSchema,
-      ReconstructionSpecificationsCreateSchema,
-      Segmentation2DSpecificationsCreateSchema,
-      Segmentation3DSpecificationsCreateSchema,
-      SegmentationOrthophotoSpecificationsCreateSchema,
-      TilingSpecificationsCreateSchema,
-      TouchUpExportSpecificationsCreateSchema,
-      TouchUpImportSpecificationsCreateSchema,
-      WaterConstraintsSpecificationsCreateSchema,
-      TrainingS3DSpecificationsCreateSchema,
-      PointCloudConversionSpecificationsCreateSchema,
-      MeshSamplingSpecificationsCreateSchema,
-      PCOptimizationSpecificationsCreateSchema,
-      VectorOptimizationSpecificationsCreateSchema,
-      TileMapOptimizationSpecificationsCreateSchema,
-      // ContextSceneTilerSpecificationsCreateSchema,
-    ])
-    .describe("Specifications aligned with the job type."),
-  iTwinId: z
-    .string()
-    .describe(
-      "iTwin ID, used by the service for finding input reality data and uploading output data.",
-    ),
-});
-export const JobCreateSchema = z.union([
-  z.object({
+function createJobVariant<T extends JobType, S extends z.ZodType>(type: T, specifications: S) {
+  return z.object({
     name: z.string().min(3).optional().describe("Displayable job name."),
-    type: z.literal(JobType.MESH_OPTIMIZATION).describe("Type of job."),
-    specifications: MeshOptimizationSpecificationsCreateSchema.describe("Specifications aligned with the job type."),
-    iTwinId: z.string().describe("iTwin ID, used by the service for finding input reality data and uploading output data."),
-  }),
-  LegacyJobCreateSchema,
+    type: z.literal(type).describe("Type of job."),
+    specifications: specifications.describe("Specifications aligned with the job type."),
+    iTwinId: z
+      .string()
+      .describe(
+        "iTwin ID, used by the service for finding input reality data and uploading output data.",
+      ),
+  });
+}
+
+export const JobCreateSchema = z.discriminatedUnion("type", [
+  createJobVariant(JobType.CALIBRATION, CalibrationSpecificationsCreateSchema),
+  createJobVariant(JobType.CHANGE_DETECTION, ChangeDetectionSpecificationsCreateSchema),
+  createJobVariant(JobType.CLEARANCE_CHECKER, ClearanceCheckerSpecificationsCreateSchema),
+  createJobVariant(JobType.CLEARANCE_FOOTPRINT, ClearanceFootprintSpecificationsCreateSchema),
+  createJobVariant(JobType.CONSTRAINTS, ConstraintsSpecificationsCreateSchema),
+  createJobVariant(JobType.EVAL_O2D, EvalO2DSpecificationsCreateSchema),
+  createJobVariant(JobType.EVAL_O3D, EvalO3DSpecificationsCreateSchema),
+  createJobVariant(JobType.EVAL_S2D, EvalS2DSpecificationsCreateSchema),
+  createJobVariant(JobType.EVAL_S3D, EvalS3DSpecificationsCreateSchema),
+  createJobVariant(JobType.EVAL_SORTHO, EvalSOrthoSpecificationsCreateSchema),
+  createJobVariant(JobType.FILL_IMAGE_PROPERTIES, FillImagePropertiesSpecificationsCreateSchema),
+  createJobVariant(JobType.GAUSSIAN_SPLATS, GaussianSplatsSpecificationsCreateSchema),
+  createJobVariant(JobType.IMPORT_POINT_CLOUD, ImportPCSpecificationsCreateSchema),
+  createJobVariant(JobType.OBJECTS_2D, Objects2DSpecificationsCreateSchema),
+  createJobVariant(JobType.PRODUCTION, ProductionSpecificationsCreateSchema),
+  createJobVariant(JobType.RECONSTRUCTION, ReconstructionSpecificationsCreateSchema),
+  createJobVariant(JobType.SEGMENTATION_2D, Segmentation2DSpecificationsCreateSchema),
+  createJobVariant(JobType.SEGMENTATION_3D, Segmentation3DSpecificationsCreateSchema),
+  createJobVariant(JobType.SEGMENTATION_ORTHOPHOTO, SegmentationOrthophotoSpecificationsCreateSchema),
+  createJobVariant(JobType.TILING, TilingSpecificationsCreateSchema),
+  createJobVariant(JobType.TOUCH_UP_EXPORT, TouchUpExportSpecificationsCreateSchema),
+  createJobVariant(JobType.TOUCH_UP_IMPORT, TouchUpImportSpecificationsCreateSchema),
+  createJobVariant(JobType.WATER_CONSTRAINTS, WaterConstraintsSpecificationsCreateSchema),
+  createJobVariant(JobType.TRAINING_S3D, TrainingS3DSpecificationsCreateSchema),
+  createJobVariant(JobType.POINT_CLOUD_CONVERSION, PointCloudConversionSpecificationsCreateSchema),
+  createJobVariant(JobType.MESH_SAMPLING, MeshSamplingSpecificationsCreateSchema),
+  createJobVariant(JobType.MESH_OPTIMIZATION, MeshOptimizationSpecificationsCreateSchema),
+  createJobVariant(JobType.POINT_CLOUD_OPTIMIZATION, PCOptimizationSpecificationsCreateSchema),
+  createJobVariant(JobType.VECTOR_OPTIMIZATION, VectorOptimizationSpecificationsCreateSchema),
+  createJobVariant(JobType.TILE_MAP_OPTIMIZATION, TileMapOptimizationSpecificationsCreateSchema),
 ]);
 export type JobCreate = z.infer<typeof JobCreateSchema>;
 
