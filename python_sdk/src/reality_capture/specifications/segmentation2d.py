@@ -41,11 +41,19 @@ class Segmentation2DOutputs(BaseModel):
     polygons3d_as_geojson: Optional[str] = Field(None, alias="polygons3DAsGeoJSON",
                                                  description="Reality data id of 3D polygons "
                                                              "as GeoJSON file, polygons3d output must be defined")
+    segmented_model_3d: Optional[str] = Field(None, alias="segmentedModel3D",
+                                              description="Reality data id of an segmented 3D model who follows the same format as the model3D file "
+                                                          "with the 2D segmentation results, model 3D input and segmentation3D output must be defined")
+    segmentation3d: Optional[str] = Field(None, alias="segmentation3D",
+                                          description="Reality data id of ContextScene, pointing to the segmented "
+                                                      "3D model, model 3D input and segmentedModel3D output must be defined")
 
 
 class Segmentation2DOutputsCreate(Enum):
     SEGMENTATION2D = "segmentation2D"
     SEGMENTED_PHOTOS = "segmentedPhotos"
+    SEGMENTATION3D = "segmentation3D"
+    SEGMENTED_MODEL_3D = "segmentedModel3D"
     LINES3D = "lines3D"
     LINES3D_AS_3DTILES = "lines3DAs3DTiles"
     LINES3D_AS_GEOJSON = "lines3DAsGeoJSON"
