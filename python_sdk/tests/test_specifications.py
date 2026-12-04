@@ -1,9 +1,24 @@
 import pytest
 from unittest.mock import patch, MagicMock
 import reality_capture.specifications.production as production
+from reality_capture.specifications.mesh_optimization import (
+    MeshOptimizationFormat,
+    MeshOptimizationOptions,
+)
 
 
 class TestSpecifications:
+
+    def test_mesh_optimization_output_format_contract(self):
+        options = MeshOptimizationOptions(outputFormat=MeshOptimizationFormat.THREE_D_TILES_1_1)
+        assert options.output_format is MeshOptimizationFormat.THREE_D_TILES_1_1
+        assert options.model_dump(mode="json", by_alias=True, exclude_none=True) == {
+            "outputFormat": "3DTiles_1.1",
+        }
+
+        for unsupported in ("3DTiles_1.0", "3DTiles_2.0", "I3S_1.8"):
+            with pytest.raises(ValueError):
+                MeshOptimizationOptions(outputFormat=unsupported)
 
     def test_export_options_parsing(self):
         export_obj_dict = {"format": "OBJ",

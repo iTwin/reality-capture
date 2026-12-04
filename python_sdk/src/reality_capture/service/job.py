@@ -1,5 +1,5 @@
 import urllib.parse
-from pydantic import BaseModel, Field, ValidationInfo, field_validator
+from pydantic import BaseModel, Field, ValidationInfo, ValidatorFunctionWrapHandler, field_validator
 from datetime import datetime
 from enum import Enum
 from typing import Union, Optional, Any
@@ -35,6 +35,8 @@ from reality_capture.specifications.point_cloud_conversion import (PointCloudCon
 from reality_capture.specifications.point_cloud_optimization import (PCOptimizationSpecificationsCreate,
                                                                      PCOptimizationSpecifications)
 from reality_capture.specifications.mesh_sampling import MeshSamplingSpecificationsCreate, MeshSamplingSpecifications
+from reality_capture.specifications.mesh_optimization import (MeshOptimizationSpecificationsCreate,
+                                                             MeshOptimizationSpecifications)
 from reality_capture.specifications.tile_map_optimization import (TileMapOptimizationSpecificationsCreate,
                                                                   TileMapOptimizationSpecifications)
 from reality_capture.specifications.vector_optimization import (VectorOptimizationSpecificationsCreate,
@@ -81,6 +83,7 @@ class JobType(Enum):
     POINT_CLOUD_CONVERSION = "PointCloudConversion"
     POINT_CLOUD_OPTIMIZATION = "PointCloudOptimization"
     MESH_SAMPLING = "MeshSampling"
+    MESH_OPTIMIZATION = "MeshOptimization"
     TILE_MAP_OPTIMIZATION = "TileMapOptimization"
     VECTOR_OPTIMIZATION = "VectorOptimization"
     # CONTEXTSCENE_TILER = "ContextSceneTiler"
@@ -103,6 +106,7 @@ def _get_appropriate_service(jt: JobType):
               JobType.CLEARANCE_FOOTPRINT]:
         return Service.ANALYSIS
     if jt in [JobType.POINT_CLOUD_CONVERSION, JobType.POINT_CLOUD_OPTIMIZATION, JobType.MESH_SAMPLING,
+              JobType.MESH_OPTIMIZATION,
               JobType.TILE_MAP_OPTIMIZATION, JobType.VECTOR_OPTIMIZATION]: # JobType.CONTEXTSCENE_TILER
         return Service.CONVERSION
     raise NotImplementedError("Other services not yet implemented")
@@ -116,6 +120,40 @@ class JobState(Enum):
     TERMINATING_ON_CANCEL = "TerminatingOnCancel"
     TERMINATING_ON_FAILURE = "TerminatingOnFailure"
     CANCELLED = "Cancelled"
+
+
+_CREATE_SPECIFICATION_MODELS: dict[JobType, type[BaseModel]] = {
+    JobType.CALIBRATION: CalibrationSpecificationsCreate,
+    JobType.CHANGE_DETECTION: ChangeDetectionSpecificationsCreate,
+    JobType.CONSTRAINTS: ConstraintsSpecificationsCreate,
+    JobType.EVAL_O2D: EvalO2DSpecificationsCreate,
+    JobType.EVAL_O3D: EvalO3DSpecificationsCreate,
+    JobType.EVAL_S2D: EvalS2DSpecificationsCreate,
+    JobType.EVAL_S3D: EvalS3DSpecificationsCreate,
+    JobType.EVAL_SORTHO: EvalSOrthoSpecificationsCreate,
+    JobType.FILL_IMAGE_PROPERTIES: FillImagePropertiesSpecificationsCreate,
+    JobType.GAUSSIAN_SPLATS: GaussianSplatsSpecificationsCreate,
+    JobType.IMPORT_POINT_CLOUD: ImportPCSpecificationsCreate,
+    JobType.OBJECTS_2D: Objects2DSpecificationsCreate,
+    JobType.PRODUCTION: ProductionSpecificationsCreate,
+    JobType.RECONSTRUCTION: ReconstructionSpecificationsCreate,
+    JobType.SEGMENTATION_2D: Segmentation2DSpecificationsCreate,
+    JobType.SEGMENTATION_3D: Segmentation3DSpecificationsCreate,
+    JobType.SEGMENTATION_ORTHOPHOTO: SegmentationOrthophotoSpecificationsCreate,
+    JobType.TILING: TilingSpecificationsCreate,
+    JobType.TOUCH_UP_IMPORT: TouchUpImportSpecificationsCreate,
+    JobType.TOUCH_UP_EXPORT: TouchUpExportSpecificationsCreate,
+    JobType.WATER_CONSTRAINTS: WaterConstraintsSpecificationsCreate,
+    JobType.TRAINING_S3D: TrainingS3DSpecificationsCreate,
+    JobType.CLEARANCE_CHECKER: ClearanceCheckerSpecificationsCreate,
+    JobType.CLEARANCE_FOOTPRINT: ClearanceFootprintSpecificationsCreate,
+    JobType.POINT_CLOUD_CONVERSION: PointCloudConversionSpecificationsCreate,
+    JobType.POINT_CLOUD_OPTIMIZATION: PCOptimizationSpecificationsCreate,
+    JobType.MESH_SAMPLING: MeshSamplingSpecificationsCreate,
+    JobType.MESH_OPTIMIZATION: MeshOptimizationSpecificationsCreate,
+    JobType.TILE_MAP_OPTIMIZATION: TileMapOptimizationSpecificationsCreate,
+    JobType.VECTOR_OPTIMIZATION: VectorOptimizationSpecificationsCreate,
+}
 
 
 class JobCreate(BaseModel):
@@ -134,13 +172,25 @@ class JobCreate(BaseModel):
                         TilingSpecificationsCreate, TouchUpExportSpecificationsCreate,
                         TouchUpImportSpecificationsCreate, WaterConstraintsSpecificationsCreate,
                         PointCloudConversionSpecificationsCreate, PCOptimizationSpecificationsCreate,
-                        MeshSamplingSpecificationsCreate, TileMapOptimizationSpecificationsCreate,
+                        MeshSamplingSpecificationsCreate, MeshOptimizationSpecificationsCreate,
+                        TileMapOptimizationSpecificationsCreate,
                         VectorOptimizationSpecificationsCreate, # ContextSceneTilerSpecificationsCreate,
                         TrainingS3DSpecificationsCreate] = (
         Field(description="Specifications aligned with the job type."))
     itwin_id: str = Field(description="iTwin ID, used by the service for finding "
                                       "input reality data and uploading output data.",
                           alias="iTwinId")
+
+    @field_validator("specifications", mode="wrap")
+    @classmethod
+    def validate_specifications(cls, value: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo):
+        if "type" not in info.data:
+            return value
+        job_type = info.data["type"]
+        model = _CREATE_SPECIFICATION_MODELS.get(job_type)
+        if model is None:
+            raise ValueError(f"Unsupported job type: {job_type}")
+        return handler(model.model_validate(value))
 
     def get_appropriate_service(self) -> Service:
         """
@@ -184,7 +234,7 @@ class Job(BaseModel):
                         TilingSpecifications, TouchUpExportSpecifications,
                         TouchUpImportSpecifications, WaterConstraintsSpecifications,
                         PointCloudConversionSpecifications, PCOptimizationSpecifications,
-                        MeshSamplingSpecifications, TileMapOptimizationSpecifications,
+                        MeshSamplingSpecifications, MeshOptimizationSpecifications, TileMapOptimizationSpecifications,
                         VectorOptimizationSpecifications, # ContextSceneTilerSpecifications,
                         TrainingS3DSpecifications] = (
         Field(description="Specifications aligned with the job type."))
@@ -250,6 +300,8 @@ class Job(BaseModel):
             specifications = PCOptimizationSpecifications(**raw_dict)
         elif job_type == JobType.MESH_SAMPLING:
             specifications = MeshSamplingSpecifications(**raw_dict)
+        elif job_type == JobType.MESH_OPTIMIZATION:
+            specifications = MeshOptimizationSpecifications(**raw_dict)
         elif job_type == JobType.TILE_MAP_OPTIMIZATION:
             specifications = TileMapOptimizationSpecifications(**raw_dict)
         elif job_type == JobType.VECTOR_OPTIMIZATION:
