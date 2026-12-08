@@ -217,8 +217,10 @@ class RealityDataFilter(BaseModel):
                 f'{north_east["longitude"]},{north_east["latitude"]}'
             )
 
-        if "types" in params:
+        if params.get("types"):
             params["types"] = ",".join(t.value if isinstance(t, Type) else str(t) for t in params["types"])
+        else:
+            params.pop("types", None)
 
         return params
 

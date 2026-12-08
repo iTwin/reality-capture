@@ -9,6 +9,7 @@ import os
 import pytest
 from datetime import datetime
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 from pydantic import ValidationError
 
 
@@ -399,6 +400,32 @@ class TestRealityData:
         assert params["dataCenter"] == "East US"
         assert params["ownerId"] == "123e4567-e89b-12d3-a456-426614174000"
         assert params["tag"] == "survey"
+
+    def test_reality_data_filter_serialization_empty_and_single_type(self):
+        assert "types" not in RealityDataFilter().as_dict_for_service_call()
+        assert "types" not in RealityDataFilter(types=[]).as_dict_for_service_call()
+        assert RealityDataFilter(types=[Type.OPC]).as_dict_for_service_call()["types"] == "OPC"
+
+    @responses.activate
+    def test_list_data_structured_filter_url(self):
+        with open(f"{self.data_folder}/reality_data_list_minimal_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET, 'https://api.bentley.com/reality-management/reality-data/',
+                      json=payload, status=200)
+        rdf = RealityDataFilter(
+            types=[Type.OPC, Type.TERRAIN_3D_TILES],
+            extent=Extent(
+                southWest=Coordinate(longitude=-76, latitude=0),
+                northEast=Coordinate(longitude=0, latitude=41),
+            ),
+            dataCenter="East US",
+        )
+        response = self.rcs.list_reality_data(rdf)
+        assert not response.is_error()
+        params = parse_qs(urlsplit(responses.calls[0].request.url).query, keep_blank_values=True)
+        assert params["types"] == ["OPC,Terrain3DTiles"]
+        assert params["extent"] == ["-76.0,0.0,0.0,41.0"]
+        assert params["dataCenter"] == ["East US"]
 
     @responses.activate
     def test_move_data_ill_formed(self):
