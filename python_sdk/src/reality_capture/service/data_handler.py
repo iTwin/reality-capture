@@ -43,11 +43,22 @@ class _DataHandler:
         return min(32, 4 + nb_small_files // 100)  # control number of threads considering quantity of files
 
     @staticmethod
+    def _matches_prefix(blob_name: str, src: str) -> bool:
+        if not src:
+            return True
+        if src.endswith("/"):
+            return blob_name.startswith(src)
+        return blob_name == src or blob_name.startswith(f"{src}/")
+
+    @staticmethod
     def download_data(container_url: str, dst: str, src: str, progress_hook, proxies: Optional[dict] = None):
         sas_uri = container_url
         client = ContainerClient.from_container_url(sas_uri, proxies=proxies)
-        blobs_tuple = [(blob.name, blob.size) for blob in client.list_blobs()
-                       if blob.name.startswith(src)]
+        blobs_tuple = [
+            (blob.name, blob.size)
+            for blob in client.list_blobs(name_starts_with=src or None)
+            if _DataHandler._matches_prefix(blob.name, src)
+        ]
         nb_threads = _DataHandler._get_nb_threads(blobs_tuple)
 
         total_size = sum(n for _, n in blobs_tuple)

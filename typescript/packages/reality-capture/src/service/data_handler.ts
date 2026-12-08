@@ -50,6 +50,12 @@ class _DataHandler {
     return Math.min(32, 4 + Math.floor(nbSmallFiles / 100));
   }
 
+  static _matchesPrefix(blobName: string, src: string): boolean {
+    if (!src) return true;
+    if (src.endsWith("/")) return blobName.startsWith(src);
+    return blobName === src || blobName.startsWith(`${src}/`);
+  }
+
   static async downloadData(
     containerUrl: string,
     dst: string,
@@ -58,8 +64,9 @@ class _DataHandler {
   ): Promise<Response<null>> {
     const client = new ContainerClient(containerUrl);
     const blobs = [];
-    for await (const blob of client.listBlobsFlat()) {
-      if (blob.name.startsWith(src))
+    const listOptions = src ? { prefix: src } : undefined;
+    for await (const blob of client.listBlobsFlat(listOptions)) {
+      if (_DataHandler._matchesPrefix(blob.name, src))
         blobs.push([blob.name, blob.properties.contentLength || 0]);
     }
     //const nbThreads = _DataHandler._getNbThreads(blobs);

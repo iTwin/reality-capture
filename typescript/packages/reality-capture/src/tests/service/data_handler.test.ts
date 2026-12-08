@@ -110,3 +110,108 @@ describe("RealityDataHandler uploads", function () {
     expect(updateRealityData.callCount).to.equal(1);
   });
 });
+
+describe("BucketDataHandler downloads", function () {
+  let tempRoot: string;
+  let handler: BucketDataHandler;
+
+  beforeEach(function () {
+    tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "reality-capture-"));
+    const authorizationClient = {
+      getAccessToken: sinon.stub().resolves("token"),
+    } as AuthorizationClient;
+    handler = new BucketDataHandler(authorizationClient);
+    sinon.stub(RealityCaptureService.prototype, "getBucket").resolves(
+      new Response(200, null, {
+        bucket: { iTwinId: "itwin-id" },
+        _links: {
+          containerUrl: { href: "https://example.test/container?sas=token" },
+        },
+      }),
+    );
+  });
+
+  afterEach(function () {
+    sinon.restore();
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  });
+
+  function stubBlobs(blobNames: string[]) {
+    const listBlobsFlat = sinon.stub(ContainerClient.prototype, "listBlobsFlat").callsFake(() => {
+      async function* gen() {
+        for (const name of blobNames) {
+          yield { name, properties: { contentLength: 4 } } as any;
+        }
+      }
+      return gen() as any;
+    });
+    const getBlobClient = sinon.stub(ContainerClient.prototype, "getBlobClient").callsFake((blobName: string) => ({
+      download: sinon.stub().resolves({
+        readableStreamBody: (async function* () {
+          yield Buffer.from(`data:${blobName}`);
+        })(),
+      }),
+    }) as any);
+    return { listBlobsFlat, getBlobClient };
+  }
+
+  it("passes server-side prefix and enforces folder boundary on download", async function () {
+    const { listBlobsFlat, getBlobClient } = stubBlobs(["dir/a.txt", "dir/sub/b.txt", "dir2/c.txt"]);
+
+    const response = await handler.downloadData("itwin-id", tempRoot, "dir");
+
+    expect(response.status_code).to.equal(200);
+    expect(listBlobsFlat.calledOnceWithExactly({ prefix: "dir" })).to.equal(true);
+    expect(getBlobClient.callCount).to.equal(2);
+    expect(fs.existsSync(path.join(tempRoot, "a.txt"))).to.equal(true);
+    expect(fs.existsSync(path.join(tempRoot, "sub", "b.txt"))).to.equal(true);
+    expect(fs.existsSync(path.join(tempRoot, "c.txt"))).to.equal(false);
+    expect(fs.existsSync(path.join(tempRoot, "2", "c.txt"))).to.equal(false);
+  });
+
+  it("matches only exact file and does not match sibling prefixes", async function () {
+    const { listBlobsFlat, getBlobClient } = stubBlobs(["dir/file.txt", "dir/file.txt.bak"]);
+
+    const response = await handler.downloadData("itwin-id", tempRoot, "dir/file.txt");
+
+    expect(response.status_code).to.equal(200);
+    expect(listBlobsFlat.calledOnceWithExactly({ prefix: "dir/file.txt" })).to.equal(true);
+    expect(getBlobClient.callCount).to.equal(1);
+    expect(fs.existsSync(path.join(tempRoot, "file.txt"))).to.equal(true);
+    expect(fs.existsSync(path.join(tempRoot, ".bak"))).to.equal(false);
+  });
+
+  it("handles trailing slash prefix and empty prefix properly", async function () {
+    const { listBlobsFlat, getBlobClient } = stubBlobs(["dir", "dir/a.txt", "dir2/b.txt"]);
+
+    const response = await handler.downloadData("itwin-id", tempRoot, "dir/");
+
+    expect(response.status_code).to.equal(200);
+    expect(listBlobsFlat.calledOnceWithExactly({ prefix: "dir/" })).to.equal(true);
+    expect(getBlobClient.callCount).to.equal(1);
+    expect(fs.existsSync(path.join(tempRoot, "a.txt"))).to.equal(true);
+    expect(fs.existsSync(path.join(tempRoot, "dir"))).to.equal(false);
+
+    const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "reality-capture-root-"));
+    try {
+      sinon.restore();
+      sinon.stub(RealityCaptureService.prototype, "getBucket").resolves(
+        new Response(200, null, {
+          bucket: { iTwinId: "itwin-id" },
+          _links: {
+            containerUrl: { href: "https://example.test/container?sas=token" },
+          },
+        }),
+      );
+      const { listBlobsFlat: rootListBlobsFlat } = stubBlobs(["root.txt", "dir/a.txt", "dir2/b.txt"]);
+      const rootResponse = await handler.downloadData("itwin-id", rootDir, "");
+      expect(rootResponse.status_code).to.equal(200);
+      expect(rootListBlobsFlat.calledOnceWithExactly(undefined)).to.equal(true);
+      expect(fs.existsSync(path.join(rootDir, "root.txt"))).to.equal(true);
+      expect(fs.existsSync(path.join(rootDir, "dir", "a.txt"))).to.equal(true);
+      expect(fs.existsSync(path.join(rootDir, "dir2", "b.txt"))).to.equal(true);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+});

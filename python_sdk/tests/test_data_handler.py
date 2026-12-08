@@ -306,6 +306,76 @@ class TestRealityDataHandler:
                 assert f.read() == b"mocked file content"
 
     @responses.activate
+    def test_download_data_prefix_filtering_and_boundary(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [
+            MyBlob("dir/a.txt", 10),
+            MyBlob("dir/sub/b.txt", 10),
+            MyBlob("dir2/c.txt", 10),
+        ]
+        mock_stream = MagicMock()
+        mock_stream.readinto.side_effect = mock_readinto_ok
+        mock_client_instance.download_blob.return_value = mock_stream
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/readaccess',
+                      json=payload, status=200)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            r = self.rdh.download_data(rd_id, tmp_dir, "dir")
+            assert not r.is_error()
+            mock_client_instance.list_blobs.assert_called_once_with(name_starts_with="dir")
+            assert os.path.exists(os.path.join(tmp_dir, "a.txt"))
+            assert os.path.exists(os.path.join(tmp_dir, "sub", "b.txt"))
+            assert not os.path.exists(os.path.join(tmp_dir, "c.txt"))
+            assert not os.path.exists(os.path.join(tmp_dir, "2", "c.txt"))
+
+    @responses.activate
+    def test_download_data_exact_file_and_trailing_slash_prefix(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_stream = MagicMock()
+        mock_stream.readinto.side_effect = mock_readinto_ok
+        mock_client_instance.download_blob.return_value = mock_stream
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/readaccess',
+                      json=payload, status=200)
+
+        # Exact single file should not match sibling with same prefix
+        mock_client_instance.list_blobs.return_value = [
+            MyBlob("dir/file.txt", 10),
+            MyBlob("dir/file.txt.bak", 10),
+        ]
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            r = self.rdh.download_data(rd_id, tmp_dir, "dir/file.txt")
+            assert not r.is_error()
+            mock_client_instance.list_blobs.assert_called_with(name_starts_with="dir/file.txt")
+            assert os.path.exists(os.path.join(tmp_dir, "file.txt"))
+            assert not os.path.exists(os.path.join(tmp_dir, ".bak"))
+
+        # Trailing slash should only match blobs inside the folder
+        mock_client_instance.list_blobs.return_value = [
+            MyBlob("dir", 10),
+            MyBlob("dir/a.txt", 10),
+            MyBlob("dir2/b.txt", 10),
+        ]
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            r = self.rdh.download_data(rd_id, tmp_dir, "dir/")
+            assert not r.is_error()
+            mock_client_instance.list_blobs.assert_called_with(name_starts_with="dir/")
+            assert os.path.exists(os.path.join(tmp_dir, "a.txt"))
+            assert not os.path.exists(os.path.join(tmp_dir, "dir"))
+            assert not os.path.exists(os.path.join(tmp_dir, "b.txt"))
+
+    @responses.activate
     def test_download_data_partial_file_removed(self, mock_container_client_default):
         mock_client_class, mock_client_instance = mock_container_client_default
         MyBlob = namedtuple("MyBlob", ["name", "size"])
