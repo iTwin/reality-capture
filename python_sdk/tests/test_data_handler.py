@@ -376,6 +376,52 @@ class TestRealityDataHandler:
             assert not os.path.exists(os.path.join(tmp_dir, "b.txt"))
 
     @responses.activate
+    def test_download_data_rejects_path_traversal(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/readaccess',
+                      json=payload, status=200)
+
+        for malicious_name in ["../escape.txt", "sub/../../escape.txt", "..\\escape.txt"]:
+            mock_client_instance.list_blobs.return_value = [MyBlob(malicious_name, 10)]
+            mock_client_instance.download_blob.reset_mock()
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                dst = os.path.join(tmp_dir, "nested")
+                os.makedirs(dst)
+                r = self.rdh.download_data(rd_id, dst)
+                assert r.is_error()
+                assert r.get_response_status_code() == 500
+                assert r.error.error.code == "DownloadFailure"
+                assert not mock_client_instance.download_blob.called
+                assert not os.path.exists(os.path.join(tmp_dir, "escape.txt"))
+
+    @responses.activate
+    def test_download_data_allows_double_dot_filename(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob("..hidden.txt", 10)]
+        mock_stream = MagicMock()
+        mock_stream.readinto.side_effect = mock_readinto_ok
+        mock_client_instance.download_blob.return_value = mock_stream
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/readaccess',
+                      json=payload, status=200)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            r = self.rdh.download_data(rd_id, tmp_dir)
+            assert not r.is_error()
+            assert os.path.exists(os.path.join(tmp_dir, "..hidden.txt"))
+
+    @responses.activate
     def test_download_data_partial_file_removed(self, mock_container_client_default):
         mock_client_class, mock_client_instance = mock_container_client_default
         MyBlob = namedtuple("MyBlob", ["name", "size"])

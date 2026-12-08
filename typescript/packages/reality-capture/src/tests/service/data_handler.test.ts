@@ -214,4 +214,38 @@ describe("BucketDataHandler downloads", function () {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }
   });
+
+  it("rejects path traversal blob names on download", async function () {
+    const nestedDst = path.join(tempRoot, "nested");
+    fs.mkdirSync(nestedDst);
+
+    for (const maliciousName of ["../escape.txt", "sub/../../escape.txt", "..\\escape.txt"]) {
+      sinon.restore();
+      sinon.stub(RealityCaptureService.prototype, "getBucket").resolves(
+        new Response(200, null, {
+          bucket: { iTwinId: "itwin-id" },
+          _links: {
+            containerUrl: { href: "https://example.test/container?sas=token" },
+          },
+        }),
+      );
+      const { getBlobClient } = stubBlobs([maliciousName]);
+
+      const response = await handler.downloadData("itwin-id", nestedDst);
+
+      expect(response.status_code).to.equal(500);
+      expect(response.error!.error.code).to.equal("DownloadFailure");
+      expect(getBlobClient.called).to.equal(false);
+      expect(fs.existsSync(path.join(tempRoot, "escape.txt"))).to.equal(false);
+    }
+  });
+
+  it("allows filenames starting with double dots inside destination", async function () {
+    stubBlobs(["..hidden.txt"]);
+
+    const response = await handler.downloadData("itwin-id", tempRoot);
+
+    expect(response.status_code).to.equal(200);
+    expect(fs.existsSync(path.join(tempRoot, "..hidden.txt"))).to.equal(true);
+  });
 });

@@ -51,6 +51,21 @@ class _DataHandler:
         return blob_name == src or blob_name.startswith(f"{src}/")
 
     @staticmethod
+    def _resolve_download_path(dst: str, rel_path: str) -> str:
+        base_dir = os.path.realpath(dst)
+        normalized_rel = rel_path.replace("\\", "/").strip("/")
+        if not normalized_rel:
+            raise ValueError(f"Invalid download path outside destination directory: {rel_path}")
+        candidate = os.path.realpath(os.path.join(base_dir, *normalized_rel.split("/")))
+        try:
+            common = os.path.commonpath([base_dir, candidate])
+        except ValueError as e:
+            raise ValueError(f"Invalid download path outside destination directory: {rel_path}") from e
+        if common != base_dir or candidate == base_dir:
+            raise ValueError(f"Invalid download path outside destination directory: {rel_path}")
+        return candidate
+
+    @staticmethod
     def download_data(container_url: str, dst: str, src: str, progress_hook, proxies: Optional[dict] = None):
         sas_uri = container_url
         client = ContainerClient.from_container_url(sas_uri, proxies=proxies)
@@ -66,6 +81,9 @@ class _DataHandler:
         downloaded_values = {}
 
         def _download_blob(blob_tuple):
+            rel_path = blob_tuple[0].removeprefix(src) if src != blob_tuple[0] else posixpath.basename(src)
+            download_file_path = _DataHandler._resolve_download_path(dst, rel_path)
+
             def _download_callback(current, _):
                 nonlocal downloaded_values
                 downloaded_values[blob_tuple[0]] = current
@@ -85,9 +103,6 @@ class _DataHandler:
                 progress_hook=_download_callback,
             )
 
-            rel_path = blob_tuple[0].removeprefix(src) if src != blob_tuple[0] else os.path.basename(src)
-            rel_path = rel_path.strip('/')
-            download_file_path = os.path.join(dst, rel_path)
             os.makedirs(os.path.dirname(download_file_path), exist_ok=True)
 
             try:

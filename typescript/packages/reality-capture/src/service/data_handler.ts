@@ -56,6 +56,25 @@ class _DataHandler {
     return blobName === src || blobName.startsWith(`${src}/`);
   }
 
+  static _resolveDownloadPath(dst: string, relPath: string): string {
+    const baseDir = path.resolve(dst);
+    const normalizedRel = relPath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+    if (!normalizedRel) {
+      throw new Error(`Invalid download path outside destination directory: ${relPath}`);
+    }
+    const candidate = path.resolve(baseDir, ...normalizedRel.split("/"));
+    const relative = path.relative(baseDir, candidate);
+    if (
+      !relative ||
+      relative === ".." ||
+      relative.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relative)
+    ) {
+      throw new Error(`Invalid download path outside destination directory: ${relPath}`);
+    }
+    return candidate;
+  }
+
   static async downloadData(
     containerUrl: string,
     dst: string,
@@ -79,6 +98,9 @@ class _DataHandler {
 
     const downloadBlob = async (blobTuple: [string, number]) => {
       const [blobName, blobSize] = blobTuple;
+      const relPath =
+        blobName === src ? path.posix.basename(src) : blobName.substring(src.length);
+      const filePath = _DataHandler._resolveDownloadPath(dst, relPath);
       const blockBlobClient = client.getBlobClient(blobName);
       let loaded = 0;
       const downloadResponse = await blockBlobClient.download();
@@ -98,10 +120,6 @@ class _DataHandler {
         }
       }
       // Write file
-      let relPath =
-        blobName === src ? path.basename(src) : blobName.substring(src.length);
-      relPath = relPath.replace(/^\/+/, "");
-      const filePath = path.join(dst, relPath);
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
       fs.writeFileSync(filePath, Buffer.concat(chunks));
       downloadedValues[blobName] = blobSize;
