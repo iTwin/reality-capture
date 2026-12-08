@@ -103,6 +103,28 @@ class TestRealityDataHandler:
         }
 
     @responses.activate
+    def test_upload_data_missing_source_path(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        with open(f"{self.data_folder}/reality_data_get_200.json", 'r') as payload_data:
+            pl_author = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/writeaccess',
+                      json=payload, status=200)
+        responses.add(responses.PATCH,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}',
+                      json=pl_author, status=200)
+
+        missing_path = os.path.join(self.data_folder, "does_not_exist_12345")
+        r = self.rdh.upload_data(rd_id, missing_path)
+        assert r.is_error()
+        assert r.get_response_status_code() == 400
+        assert r.error.error.code == "InvalidSourcePath"
+        assert not mock_client_instance.upload_blob.called
+
+    @responses.activate
     def test_upload_data_link_error(self):
         rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
         responses.add(responses.GET,
@@ -618,6 +640,23 @@ class TestBucketDataHandler:
         self.bdh.unset_proxy()
         self.bdh.list_data(itwin_id)
         assert mock_client_class.call_args.kwargs["proxies"] == {}
+
+    @responses.activate
+    def test_upload_bucket_missing_source_path(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        itwin_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/bucket_get_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-modeling/itwins/{itwin_id}/bucket',
+                      json=payload, status=200)
+
+        missing_path = os.path.join(self.data_folder, "does_not_exist_12345")
+        r = self.bdh.upload_data(itwin_id, missing_path)
+        assert r.is_error()
+        assert r.get_response_status_code() == 400
+        assert r.error.error.code == "InvalidSourcePath"
+        assert not mock_client_instance.upload_blob.called
 
     @responses.activate
     def test_upload_bucket_link_error(self):

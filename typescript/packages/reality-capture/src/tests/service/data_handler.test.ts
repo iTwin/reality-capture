@@ -94,6 +94,29 @@ describe("BucketDataHandler uploads", function () {
     expect(response.status_code).to.equal(200);
     expect(reported).to.deep.equal([100]);
   });
+
+  it("returns 400 InvalidSourcePath when source path does not exist", async function () {
+    const authorizationClient = {
+      getAccessToken: sinon.stub().resolves("token"),
+    } as AuthorizationClient;
+    const handler = new BucketDataHandler(authorizationClient);
+    sinon.stub(RealityCaptureService.prototype, "getBucket").resolves(
+      new Response(200, null, {
+        bucket: { iTwinId: "itwin-id" },
+        _links: {
+          containerUrl: { href: "https://example.test/container?sas=token" },
+        },
+      }),
+    );
+    const getBlockBlobClient = sinon.stub(ContainerClient.prototype, "getBlockBlobClient");
+    const missingPath = path.join(tempRoot, "does-not-exist");
+
+    const response = await handler.uploadData("itwin-id", missingPath);
+
+    expect(response.status_code).to.equal(400);
+    expect(response.error!.error.code).to.equal("InvalidSourcePath");
+    expect(getBlockBlobClient.called).to.equal(false);
+  });
 });
 
 describe("RealityDataHandler uploads", function () {
@@ -141,6 +164,19 @@ describe("RealityDataHandler uploads", function () {
     expect(response.status_code).to.equal(403);
     expect(response.error!.error.code).to.equal("InsufficientPermissions");
     expect(updateRealityData.callCount).to.equal(1);
+  });
+
+  it("returns 400 InvalidSourcePath when source path does not exist", async function () {
+    updateRealityData.resolves(new Response(200, null, {} as any));
+    const getBlockBlobClient = sinon.stub(ContainerClient.prototype, "getBlockBlobClient");
+    const missingPath = path.join(tempRoot, "does-not-exist");
+
+    const response = await handler.uploadData("rd-id", missingPath);
+
+    expect(response.status_code).to.equal(400);
+    expect(response.error!.error.code).to.equal("InvalidSourcePath");
+    expect(getBlockBlobClient.called).to.equal(false);
+    expect(updateRealityData.callCount).to.equal(2);
   });
 });
 

@@ -13,6 +13,36 @@ import { ContainerDetails, RealityData, RealityDataUpdate } from "./reality_data
 type ProgressHook = ((percent: number) => boolean) | null;
 
 class _DataHandler {
+  static _validateSourcePath(src: string): Response<null> | null {
+    try {
+      fs.lstatSync(src);
+      return null;
+    } catch (err: any) {
+      if (err && err.code === "ENOENT") {
+        return new Response<null>(
+          400,
+          {
+            error: {
+              code: "InvalidSourcePath",
+              message: `Source path does not exist: ${src}`,
+            },
+          },
+          null,
+        );
+      }
+      return new Response<null>(
+        500,
+        {
+          error: {
+            code: "UploadFailure",
+            message: `Upload failed: ${err}.`,
+          },
+        },
+        null,
+      );
+    }
+  }
+
   static _getFilesAndSizes(srcPath: string): Array<[string, number]> {
     const srcStats = fs.lstatSync(srcPath);
     if (srcStats.isSymbolicLink()) return [];
@@ -160,6 +190,9 @@ class _DataHandler {
     realityDataDst: string,
     progressHook: ProgressHook,
   ): Promise<Response<null>> {
+    const validationError = _DataHandler._validateSourcePath(src);
+    if (validationError) return validationError;
+    const isDirectory = fs.lstatSync(src).isDirectory();
     const files = _DataHandler._getFilesAndSizes(src);
     const totalSize = files.reduce((acc, [, size]) => acc + size, 0);
     let proceed = true;
@@ -168,9 +201,7 @@ class _DataHandler {
 
     const uploadFile = async (fileTuple: [string, number]) => {
       const [fileName, fileSize] = fileTuple;
-      const filePath = fs.statSync(src).isDirectory()
-        ? path.join(src, fileName)
-        : src;
+      const filePath = isDirectory ? path.join(src, fileName) : src;
       const blockBlobClient = client.getBlockBlobClient(
         path.posix.join(realityDataDst, fileName),
       );

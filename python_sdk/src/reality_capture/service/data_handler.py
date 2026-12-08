@@ -13,6 +13,14 @@ from multiprocessing.pool import ThreadPool
 
 class _DataHandler:
     @staticmethod
+    def _validate_source_path(src: str) -> Optional[Response[None]]:
+        if not os.path.lexists(src):
+            de = DetailedErrorResponse(error={"code": "InvalidSourcePath",
+                                              "message": f"Source path does not exist: {src}"})
+            return Response(400, de, None)
+        return None
+
+    @staticmethod
     def _get_files_and_sizes(path: str) -> list[(str, int)]:
         if not os.path.exists(path):
             return []
@@ -130,6 +138,9 @@ class _DataHandler:
 
     @staticmethod
     def upload_data(container_url, src: str, reality_data_dst: str, progress_hook, proxies: Optional[dict] = None):
+        validation_error = _DataHandler._validate_source_path(src)
+        if validation_error is not None:
+            return validation_error
         files = _DataHandler._get_files_and_sizes(src)
         nb_threads = _DataHandler._get_nb_threads(files)
         total_size = sum(size for _, size in files)
