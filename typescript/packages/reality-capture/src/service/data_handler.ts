@@ -110,15 +110,20 @@ class _DataHandler {
     }
   }
 
-  static _resolveDownloadPath(dst: string, relPath: string): string {
-    const baseDir = _DataHandler._resolveExistingRealpath(dst);
+  static _resolveDownloadPath(
+    dst: string,
+    relPath: string,
+    baseDir?: string,
+    checkedPaths?: Set<string>,
+  ): string {
+    const resolvedBase = baseDir ?? _DataHandler._resolveExistingRealpath(dst);
     const normalizedRel = relPath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
     if (!normalizedRel) {
       throw new Error(`Invalid download path outside destination directory: ${relPath}`);
     }
     const segments = normalizedRel.split("/");
-    const candidate = path.resolve(baseDir, ...segments);
-    const relative = path.relative(baseDir, candidate);
+    const candidate = path.resolve(resolvedBase, ...segments);
+    const relative = path.relative(resolvedBase, candidate);
     if (
       !relative ||
       relative === ".." ||
@@ -128,14 +133,18 @@ class _DataHandler {
       throw new Error(`Invalid download path outside destination directory: ${relPath}`);
     }
     // Reject any existing symlink or junction along the relative path inside dst
-    let current = baseDir;
+    let current = resolvedBase;
     for (const segment of relative.split(path.sep)) {
       current = path.join(current, segment);
+      if (checkedPaths?.has(current)) {
+        continue;
+      }
       try {
         const stats = fs.lstatSync(current);
         if (stats.isSymbolicLink()) {
           throw new Error(`Invalid download path traverses a symbolic link: ${relPath}`);
         }
+        checkedPaths?.add(current);
       } catch (err: any) {
         if (err && (err.code === "ENOENT" || err.code === "ENOTDIR")) {
           break;
@@ -167,11 +176,8 @@ class _DataHandler {
     let proceed = true;
     const downloadedValues: { [k: string]: number } = {};
 
-    const downloadBlob = async (blobTuple: [string, number]) => {
-      const [blobName, blobSize] = blobTuple;
-      const relPath =
-        blobName === src ? path.posix.basename(src) : blobName.substring(src.length);
-      const filePath = _DataHandler._resolveDownloadPath(dst, relPath);
+    const downloadBlob = async (blobEntry: [string, number, string]) => {
+      const [blobName, blobSize, filePath] = blobEntry;
       const blockBlobClient = client.getBlobClient(blobName);
       let loaded = 0;
       let reportedChunk = false;
@@ -207,9 +213,25 @@ class _DataHandler {
     };
 
     try {
+      const baseDir = _DataHandler._resolveExistingRealpath(dst);
+      const checkedPaths = new Set<string>();
+      const resolvedBlobs: Array<[string, number, string]> = [];
+      const seenDestinations = new Set<string>();
+      for (const [blobName, blobSize] of blobs as Array<[string, number]>) {
+        const relPath =
+          blobName === src ? path.posix.basename(src) : blobName.substring(src.length);
+        const filePath = _DataHandler._resolveDownloadPath(dst, relPath, baseDir, checkedPaths);
+        const destKey = process.platform === "win32" ? filePath.toLowerCase() : filePath;
+        if (seenDestinations.has(destKey)) {
+          throw new Error(`Duplicate download destination path: ${filePath}`);
+        }
+        seenDestinations.add(destKey);
+        resolvedBlobs.push([blobName, blobSize, filePath]);
+      }
+
       // TODO: Implement parallel downloads in Node.js. Here it's sequential for demo purposes.
-      for (const blobTuple of blobs) {
-        await downloadBlob([blobTuple[0] as string, blobTuple[1] as number]);
+      for (const blobEntry of resolvedBlobs) {
+        await downloadBlob(blobEntry);
       }
     } catch (err: any) {
       if (err.message === "Download interrupted by callback function") {

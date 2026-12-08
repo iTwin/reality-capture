@@ -59,18 +59,35 @@ class _DataHandler:
         return blob_name == src or blob_name.startswith(f"{src}/")
 
     @staticmethod
-    def _resolve_download_path(dst: str, rel_path: str) -> str:
-        base_dir = os.path.realpath(dst)
+    def _resolve_download_path(
+        dst: str,
+        rel_path: str,
+        base_dir: Optional[str] = None,
+        checked_paths: Optional[set] = None,
+    ) -> str:
+        base_dir = base_dir if base_dir is not None else os.path.realpath(dst)
         normalized_rel = rel_path.replace("\\", "/").strip("/")
         if not normalized_rel:
             raise ValueError(f"Invalid download path outside destination directory: {rel_path}")
-        candidate = os.path.realpath(os.path.join(base_dir, *normalized_rel.split("/")))
+        candidate = os.path.normpath(os.path.join(base_dir, *normalized_rel.split("/")))
         try:
             common = os.path.commonpath([base_dir, candidate])
         except ValueError as e:
             raise ValueError(f"Invalid download path outside destination directory: {rel_path}") from e
         if common != base_dir or candidate == base_dir:
             raise ValueError(f"Invalid download path outside destination directory: {rel_path}")
+        rel_to_base = os.path.relpath(candidate, base_dir)
+        current = base_dir
+        for segment in rel_to_base.split(os.sep):
+            current = os.path.join(current, segment)
+            if checked_paths is not None and current in checked_paths:
+                continue
+            if not os.path.lexists(current):
+                break
+            if os.path.islink(current) or (hasattr(os.path, "isjunction") and os.path.isjunction(current)):
+                raise ValueError(f"Invalid download path traverses a symbolic link: {rel_path}")
+            if checked_paths is not None:
+                checked_paths.add(current)
         return candidate
 
     @staticmethod
@@ -88,13 +105,12 @@ class _DataHandler:
         proceed = True
         downloaded_values = {}
 
-        def _download_blob(blob_tuple):
-            rel_path = blob_tuple[0].removeprefix(src) if src != blob_tuple[0] else posixpath.basename(src)
-            download_file_path = _DataHandler._resolve_download_path(dst, rel_path)
+        def _download_blob(blob_entry):
+            blob_name, blob_size, download_file_path = blob_entry
 
             def _download_callback(current, _):
                 nonlocal downloaded_values
-                downloaded_values[blob_tuple[0]] = current
+                downloaded_values[blob_name] = current
                 percentage = (sum(downloaded_values.values()) / total_size) * 100 if total_size > 0 else 100.0
                 nonlocal proceed
                 if progress_hook is not None:
@@ -103,7 +119,7 @@ class _DataHandler:
                     raise InterruptedError("Download interrupted by callback function")
 
             downloader = client.download_blob(
-                blob_tuple[0],
+                blob_name,
                 connection_timeout=60,
                 max_concurrency=16,
                 retry_total=20,
@@ -121,11 +137,24 @@ class _DataHandler:
                     os.remove(download_file_path)
                 raise
             nonlocal downloaded_values
-            downloaded_values[blob_tuple[0]] = blob_tuple[1]
+            downloaded_values[blob_name] = blob_size
 
         try:
+            base_dir = os.path.realpath(dst)
+            checked_paths = set()
+            resolved_blobs = []
+            seen_destinations = set()
+            for blob_name, blob_size in blobs_tuple:
+                rel_path = blob_name.removeprefix(src) if src != blob_name else posixpath.basename(src)
+                download_file_path = _DataHandler._resolve_download_path(dst, rel_path, base_dir, checked_paths)
+                dest_key = os.path.normcase(download_file_path)
+                if dest_key in seen_destinations:
+                    raise ValueError(f"Duplicate download destination path: {download_file_path}")
+                seen_destinations.add(dest_key)
+                resolved_blobs.append((blob_name, blob_size, download_file_path))
+
             with ThreadPool(processes=nb_threads) as pool:
-                pool.map(_download_blob, blobs_tuple)
+                pool.map(_download_blob, resolved_blobs)
         except InterruptedError as _:
             de = DetailedErrorResponse(error={"code": "DownloadInterrupted",
                                               "message": "Download was interrupted by user."})

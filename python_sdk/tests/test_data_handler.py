@@ -449,6 +449,7 @@ class TestRealityDataHandler:
         mock_client_instance.list_blobs.return_value = [
             MyBlob("dir/a.txt", 10),
             MyBlob("dir/sub/b.txt", 10),
+            MyBlob("dir/sub/b2.txt", 10),
             MyBlob("dir2/c.txt", 10),
         ]
         mock_stream = MagicMock()
@@ -463,11 +464,13 @@ class TestRealityDataHandler:
                       json=payload, status=200)
 
         with tempfile.TemporaryDirectory() as tmp_dir:
+            os.makedirs(os.path.join(tmp_dir, "sub"))
             r = self.rdh.download_data(rd_id, tmp_dir, "dir")
             assert not r.is_error()
             mock_client_instance.list_blobs.assert_called_once_with(name_starts_with="dir")
             assert os.path.exists(os.path.join(tmp_dir, "a.txt"))
             assert os.path.exists(os.path.join(tmp_dir, "sub", "b.txt"))
+            assert os.path.exists(os.path.join(tmp_dir, "sub", "b2.txt"))
             assert not os.path.exists(os.path.join(tmp_dir, "c.txt"))
             assert not os.path.exists(os.path.join(tmp_dir, "2", "c.txt"))
 
@@ -557,6 +560,76 @@ class TestRealityDataHandler:
             r = self.rdh.download_data(rd_id, tmp_dir)
             assert not r.is_error()
             assert os.path.exists(os.path.join(tmp_dir, "..hidden.txt"))
+
+    @responses.activate
+    def test_download_data_rejects_in_destination_symlink(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/readaccess',
+                      json=payload, status=200)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            real_dir = os.path.join(tmp_dir, "real")
+            os.makedirs(real_dir)
+            target_file = os.path.join(real_dir, "target.txt")
+            with open(target_file, "w") as f:
+                f.write("original")
+
+            link_dir = os.path.join(tmp_dir, "alias_dir")
+            try:
+                os.symlink(real_dir, link_dir, target_is_directory=True)
+            except OSError:
+                import _winapi
+                _winapi.CreateJunction(real_dir, link_dir)
+
+            mock_client_instance.list_blobs.return_value = [MyBlob("alias_dir/target.txt", 10)]
+            r = self.rdh.download_data(rd_id, tmp_dir)
+            assert r.is_error()
+            assert r.get_response_status_code() == 500
+            assert r.error.error.code == "DownloadFailure"
+            assert not mock_client_instance.download_blob.called
+            with open(target_file, "r") as f:
+                assert f.read() == "original"
+
+            # Also test leaf file symlink pointing inside dst when supported
+            alias_file = os.path.join(tmp_dir, "alias.txt")
+            try:
+                os.symlink(target_file, alias_file)
+            except OSError:
+                return
+            mock_client_instance.list_blobs.return_value = [MyBlob("alias.txt", 10)]
+            r2 = self.rdh.download_data(rd_id, tmp_dir)
+            assert r2.is_error()
+            assert r2.get_response_status_code() == 500
+            assert r2.error.error.code == "DownloadFailure"
+            assert not mock_client_instance.download_blob.called
+            with open(target_file, "r") as f:
+                assert f.read() == "original"
+
+    @responses.activate
+    def test_download_data_rejects_normalized_destination_collision(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob("a\\b.txt", 4), MyBlob("a/b.txt", 4)]
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/readaccess',
+                      json=payload, status=200)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            r = self.rdh.download_data(rd_id, tmp_dir)
+            assert r.is_error()
+            assert r.get_response_status_code() == 500
+            assert r.error.error.code == "DownloadFailure"
+            assert not mock_client_instance.download_blob.called
 
     @responses.activate
     def test_upload_zero_byte_file_with_progress_hook(self, mock_container_client_default):

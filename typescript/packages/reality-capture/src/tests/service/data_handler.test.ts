@@ -402,6 +402,16 @@ describe("BucketDataHandler downloads", function () {
     expect(fs.readFileSync(outsideFile, "utf8")).to.equal("original");
   });
 
+  it("rejects downloads when distinct blob names collide after path normalization", async function () {
+    const { getBlobClient } = stubBlobs(["a\\b.txt", "a/b.txt"]);
+
+    const response = await handler.downloadData("itwin-id", tempRoot);
+
+    expect(response.status_code).to.equal(500);
+    expect(response.error!.error.code).to.equal("DownloadFailure");
+    expect(getBlobClient.called).to.equal(false);
+  });
+
   it("reports 100% progress when downloading a zero-byte blob with an empty stream", async function () {
     const reported: number[] = [];
     handler.setProgressHook((pct) => {
