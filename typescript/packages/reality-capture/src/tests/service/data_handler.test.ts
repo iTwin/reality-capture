@@ -345,3 +345,58 @@ describe("BucketDataHandler downloads", function () {
     expect(fs.existsSync(path.join(tempRoot, "empty.txt"))).to.equal(true);
   });
 });
+
+describe("DataHandler listData", function () {
+  afterEach(function () {
+    sinon.restore();
+  });
+
+  it("returns 500 ListFailure when Azure listing fails for BucketDataHandler", async function () {
+    const authorizationClient = {
+      getAccessToken: sinon.stub().resolves("token"),
+    } as AuthorizationClient;
+    const handler = new BucketDataHandler(authorizationClient);
+    sinon.stub(RealityCaptureService.prototype, "getBucket").resolves(
+      new Response(200, null, {
+        bucket: { iTwinId: "itwin-id" },
+        _links: {
+          containerUrl: { href: "https://example.test/container?sas=token" },
+        },
+      }),
+    );
+    sinon.stub(ContainerClient.prototype, "listBlobsFlat").callsFake(() => {
+      async function* gen() {
+        throw new Error("storage unavailable");
+        yield;
+      }
+      return gen() as any;
+    });
+
+    const response = await handler.listData("itwin-id");
+
+    expect(response.status_code).to.equal(500);
+    expect(response.error!.error.code).to.equal("ListFailure");
+    expect(response.value).to.equal(null);
+  });
+
+  it("returns 500 ListFailure when Azure listing fails for RealityDataHandler", async function () {
+    const authorizationClient = {
+      getAccessToken: sinon.stub().resolves("token"),
+    } as AuthorizationClient;
+    const handler = new RealityDataHandler(authorizationClient);
+    sinon.stub(RealityCaptureService.prototype, "getRealityDataReadAccess").resolves(
+      new Response(200, null, {
+        _links: {
+          containerUrl: { href: "https://example.test/container?sas=token" },
+        },
+      }),
+    );
+    sinon.stub(ContainerClient.prototype, "listBlobsFlat").throws(new Error("network failure"));
+
+    const response = await handler.listData("rd-id");
+
+    expect(response.status_code).to.equal(500);
+    expect(response.error!.error.code).to.equal("ListFailure");
+    expect(response.value).to.equal(null);
+  });
+});

@@ -190,8 +190,13 @@ class _DataHandler:
 
     @staticmethod
     def list_data(container_url: str, proxies: Optional[dict] = None) -> Response[list[str]]:
-        client = ContainerClient.from_container_url(container_url, proxies=proxies)
-        blob_names = [name for name in client.list_blob_names()]
+        try:
+            client = ContainerClient.from_container_url(container_url, proxies=proxies)
+            blob_names = [name for name in client.list_blob_names()]
+        except Exception as e:
+            de = DetailedErrorResponse(error={"code": "ListFailure",
+                                              "message": f"List failed: {e}."})
+            return Response(500, de, None)
         return Response(200, None, blob_names)
 
     @staticmethod

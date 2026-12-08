@@ -253,12 +253,22 @@ class _DataHandler {
   }
 
   static async listData(containerUrl: string): Promise<Response<string[]>> {
-    const client = new ContainerClient(containerUrl);
-    const blobNames: string[] = [];
-    for await (const blob of client.listBlobsFlat()) {
-      blobNames.push(blob.name);
+    try {
+      const client = new ContainerClient(containerUrl);
+      const blobNames: string[] = [];
+      for await (const blob of client.listBlobsFlat()) {
+        blobNames.push(blob.name);
+      }
+      return new Response(200, null, blobNames);
+    } catch (err: any) {
+      const de = {
+        error: {
+          code: "ListFailure",
+          message: `List failed: ${err}.`,
+        },
+      };
+      return new Response<string[]>(500, de, null);
     }
-    return new Response(200, null, blobNames);
   }
 
   static async deleteData(

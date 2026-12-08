@@ -84,6 +84,24 @@ class TestRealityDataHandler:
         assert r.value == ['file1.txt', 'file2.txt']
 
     @responses.activate
+    def test_list_data_exception(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        mock_client_instance.list_blob_names.side_effect = mock_blob_except
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/readaccess',
+                      json=payload, status=200)
+
+        r = self.rdh.list_data(rd_id)
+        assert r.is_error()
+        assert r.get_response_status_code() == 500
+        assert r.error.error.code == "ListFailure"
+        assert r.value is None
+
+    @responses.activate
     def test_list_data_uses_proxy(self, mock_container_client_default):
         mock_client_class, mock_client_instance = mock_container_client_default
         mock_client_instance.list_blob_names.return_value = []
@@ -617,6 +635,24 @@ class TestBucketDataHandler:
         assert not r.is_error()
         assert r.get_response_status_code() == 200
         assert r.value == ['file1.txt', 'file2.txt']
+
+    @responses.activate
+    def test_list_bucket_exception(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        mock_client_instance.list_blob_names.side_effect = mock_blob_except
+
+        itwin_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/bucket_get_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-modeling/itwins/{itwin_id}/bucket',
+                      json=payload, status=200)
+
+        r = self.bdh.list_data(itwin_id)
+        assert r.is_error()
+        assert r.get_response_status_code() == 500
+        assert r.error.error.code == "ListFailure"
+        assert r.value is None
 
     @responses.activate
     def test_upload_bucket_uses_proxy(self, mock_container_client_default):
