@@ -1,6 +1,7 @@
 import contextlib
 import os.path
 import posixpath
+import sys
 from typing import Callable, Optional
 from reality_capture.service.error import DetailedErrorResponse, DetailedError, Error
 from reality_capture.service.response import Response
@@ -147,7 +148,11 @@ class _DataHandler:
             for blob_name, blob_size in blobs_tuple:
                 rel_path = blob_name.removeprefix(src) if src != blob_name else posixpath.basename(src)
                 download_file_path = _DataHandler._resolve_download_path(dst, rel_path, base_dir, checked_paths)
-                dest_key = os.path.normcase(download_file_path)
+                dest_key = (
+                    download_file_path.casefold()
+                    if sys.platform in ("win32", "darwin")
+                    else download_file_path
+                )
                 if dest_key in seen_destinations:
                     raise ValueError(f"Duplicate download destination path: {download_file_path}")
                 seen_destinations.add(dest_key)

@@ -412,6 +412,17 @@ describe("BucketDataHandler downloads", function () {
     expect(getBlobClient.called).to.equal(false);
   });
 
+  it("rejects downloads when blob names collide only by case on darwin", async function () {
+    sinon.stub(process, "platform").value("darwin");
+    const { getBlobClient } = stubBlobs(["File.txt", "file.txt"]);
+
+    const response = await handler.downloadData("itwin-id", tempRoot);
+
+    expect(response.status_code).to.equal(500);
+    expect(response.error!.error.code).to.equal("DownloadFailure");
+    expect(getBlobClient.called).to.equal(false);
+  });
+
   it("reports 100% progress when downloading a zero-byte blob with an empty stream", async function () {
     const reported: number[] = [];
     handler.setProgressHook((pct) => {

@@ -221,7 +221,10 @@ class _DataHandler {
         const relPath =
           blobName === src ? path.posix.basename(src) : blobName.substring(src.length);
         const filePath = _DataHandler._resolveDownloadPath(dst, relPath, baseDir, checkedPaths);
-        const destKey = process.platform === "win32" ? filePath.toLowerCase() : filePath;
+        const destKey =
+          process.platform === "win32" || process.platform === "darwin"
+            ? filePath.toLowerCase()
+            : filePath;
         if (seenDestinations.has(destKey)) {
           throw new Error(`Duplicate download destination path: ${filePath}`);
         }

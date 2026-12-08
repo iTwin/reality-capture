@@ -632,6 +632,26 @@ class TestRealityDataHandler:
             assert not mock_client_instance.download_blob.called
 
     @responses.activate
+    def test_download_data_rejects_case_collision_on_darwin(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob("File.txt", 4), MyBlob("file.txt", 4)]
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/readaccess',
+                      json=payload, status=200)
+
+        with tempfile.TemporaryDirectory() as tmp_dir, patch("reality_capture.service.data_handler.sys.platform", "darwin"):
+            r = self.rdh.download_data(rd_id, tmp_dir)
+            assert r.is_error()
+            assert r.get_response_status_code() == 500
+            assert r.error.error.code == "DownloadFailure"
+            assert not mock_client_instance.download_blob.called
+
+    @responses.activate
     def test_upload_zero_byte_file_with_progress_hook(self, mock_container_client_default):
         mock_client_class, mock_client_instance = mock_container_client_default
 
