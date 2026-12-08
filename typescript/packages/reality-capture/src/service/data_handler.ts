@@ -368,7 +368,7 @@ export class RealityDataHandler {
     } finally {
       authoringResponse = await this._setAuthoring(realityDataId, false);
     }
-    if (authoringResponse.isError()) {
+    if (!resp.isError() && authoringResponse.isError()) {
       return new Response<null>(authoringResponse.status_code, authoringResponse.error);
     }
     return resp;

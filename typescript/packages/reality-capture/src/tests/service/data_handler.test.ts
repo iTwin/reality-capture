@@ -178,6 +178,33 @@ describe("RealityDataHandler uploads", function () {
     expect(getBlockBlobClient.called).to.equal(false);
     expect(updateRealityData.callCount).to.equal(2);
   });
+
+  it("preserves primary upload error when resetting authoring to false also fails", async function () {
+    updateRealityData.onFirstCall().resolves(new Response(200, null, {} as any));
+    updateRealityData.onSecondCall().resolves(
+      new Response(422, { error: { code: "InvalidRequest", message: "Invalid request." } }, null),
+    );
+    const missingPath = path.join(tempRoot, "does-not-exist");
+
+    const response = await handler.uploadData("rd-id", missingPath);
+
+    expect(response.status_code).to.equal(400);
+    expect(response.error!.error.code).to.equal("InvalidSourcePath");
+    expect(updateRealityData.callCount).to.equal(2);
+  });
+
+  it("returns authoring reset error when upload succeeded", async function () {
+    updateRealityData.onFirstCall().resolves(new Response(200, null, {} as any));
+    updateRealityData.onSecondCall().resolves(
+      new Response(422, { error: { code: "InvalidRequest", message: "Invalid request." } }, null),
+    );
+
+    const response = await handler.uploadData("rd-id", tempRoot);
+
+    expect(response.status_code).to.equal(422);
+    expect(response.error!.error.code).to.equal("InvalidRequest");
+    expect(updateRealityData.callCount).to.equal(2);
+  });
 });
 
 describe("BucketDataHandler downloads", function () {
