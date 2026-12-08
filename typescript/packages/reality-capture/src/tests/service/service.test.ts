@@ -1109,17 +1109,29 @@ describe("RealityCaptureService API calls tests", function () {
     expect(calledUrl.searchParams.get("$top")).to.equal("10");
   });
 
-  it("getRealityDataList should serialize array-valued params as repeated keys", async () => {
+  it("getRealityDataList should serialize structured filters in API format", async () => {
     fetchStub.resolves(mockFetchResponse(200, {
       realityData: [],
       links: { next: { href: "https://dev-api.bentley.com/reality-management/reality-data/" } },
     },
     ));
-    const filter: RealityDataFilter = { types: [Type.LAS, Type.E57] };
+    const filter: RealityDataFilter = {
+      iTwinId,
+      $top: 30,
+      types: [Type.LAS, Type.E57],
+      extent: {
+        southWest: { longitude: -76, latitude: 40 },
+        northEast: { longitude: -75, latitude: 41 },
+      },
+      createdDateTime: ["2024-01-01T00:00:00Z", "2024-12-31T00:00:00Z"],
+    };
     await service.getRealityDataList(filter);
     const calledUrl = new URL(fetchStub.firstCall.args[0]);
-    expect(calledUrl.searchParams.getAll("types")).to.deep.equal(["LAS", "E57"]);
-    expect(calledUrl.search).to.not.include(",");
+    expect(calledUrl.searchParams.getAll("types")).to.deep.equal(["LAS,E57"]);
+    expect(calledUrl.searchParams.get("extent")).to.equal("-76,40,-75,41");
+    expect(calledUrl.searchParams.get("createdDateTime")).to.equal("2024-01-01T00:00:00Z/2024-12-31T00:00:00Z");
+    expect(calledUrl.searchParams.get("iTwinId")).to.equal(iTwinId);
+    expect(calledUrl.searchParams.get("$top")).to.equal("30");
   });
 
   it("getRealityDataList 401 error", async () => {

@@ -101,7 +101,7 @@ export class RealityCaptureService {
       }
       if (Array.isArray(value)) {
         // Match axios' default params serialization: repeat the key for each
-        // array element (e.g. types=LAS&types=E57) instead of comma-joining.
+        // array element (e.g. id=1&id=2) instead of comma-joining.
         for (const item of value) {
           if (item !== undefined && item !== null) {
             searchParams.append(key, String(item));
