@@ -117,6 +117,31 @@ describe("BucketDataHandler uploads", function () {
     expect(response.error!.error.code).to.equal("InvalidSourcePath");
     expect(getBlockBlobClient.called).to.equal(false);
   });
+
+  it("returns 400 InvalidSourcePath when source path traverses a regular file (ENOTDIR)", async function () {
+    const regularFile = path.join(tempRoot, "existing.txt");
+    fs.writeFileSync(regularFile, "content");
+
+    const authorizationClient = {
+      getAccessToken: sinon.stub().resolves("token"),
+    } as AuthorizationClient;
+    const handler = new BucketDataHandler(authorizationClient);
+    sinon.stub(RealityCaptureService.prototype, "getBucket").resolves(
+      new Response(200, null, {
+        bucket: { iTwinId: "itwin-id" },
+        _links: {
+          containerUrl: { href: "https://example.test/container?sas=token" },
+        },
+      }),
+    );
+    const getBlockBlobClient = sinon.stub(ContainerClient.prototype, "getBlockBlobClient");
+
+    const response = await handler.uploadData("itwin-id", path.join(regularFile, "child"));
+
+    expect(response.status_code).to.equal(400);
+    expect(response.error!.error.code).to.equal("InvalidSourcePath");
+    expect(getBlockBlobClient.called).to.equal(false);
+  });
 });
 
 describe("RealityDataHandler uploads", function () {
@@ -203,6 +228,18 @@ describe("RealityDataHandler uploads", function () {
 
     expect(response.status_code).to.equal(422);
     expect(response.error!.error.code).to.equal("InvalidRequest");
+    expect(updateRealityData.callCount).to.equal(2);
+  });
+
+  it("preserves primary upload error when resetting authoring throws", async function () {
+    updateRealityData.onFirstCall().resolves(new Response(200, null, {} as any));
+    updateRealityData.onSecondCall().rejects(new Error("token refresh failed"));
+    const missingPath = path.join(tempRoot, "does-not-exist");
+
+    const response = await handler.uploadData("rd-id", missingPath);
+
+    expect(response.status_code).to.equal(400);
+    expect(response.error!.error.code).to.equal("InvalidSourcePath");
     expect(updateRealityData.callCount).to.equal(2);
   });
 });
@@ -345,7 +382,27 @@ describe("BucketDataHandler downloads", function () {
     expect(fs.existsSync(path.join(tempRoot, "..hidden.txt"))).to.equal(true);
   });
 
-  it("reports 100% progress instead of NaN when downloading a zero-byte blob", async function () {
+  it("rejects downloads through an existing symlink or junction inside destination", async function () {
+    const outsideDir = path.join(tempRoot, "outside");
+    const nestedDst = path.join(tempRoot, "nested");
+    fs.mkdirSync(outsideDir);
+    fs.mkdirSync(nestedDst);
+    const outsideFile = path.join(outsideDir, "target.txt");
+    fs.writeFileSync(outsideFile, "original");
+    const linkDir = path.join(nestedDst, "sub");
+    fs.symlinkSync(outsideDir, linkDir, process.platform === "win32" ? "junction" : "dir");
+
+    const { getBlobClient } = stubBlobs(["sub/target.txt"]);
+
+    const response = await handler.downloadData("itwin-id", nestedDst);
+
+    expect(response.status_code).to.equal(500);
+    expect(response.error!.error.code).to.equal("DownloadFailure");
+    expect(getBlobClient.called).to.equal(false);
+    expect(fs.readFileSync(outsideFile, "utf8")).to.equal("original");
+  });
+
+  it("reports 100% progress when downloading a zero-byte blob with an empty stream", async function () {
     const reported: number[] = [];
     handler.setProgressHook((pct) => {
       reported.push(pct);
@@ -360,7 +417,7 @@ describe("BucketDataHandler downloads", function () {
     sinon.stub(ContainerClient.prototype, "getBlobClient").returns({
       download: sinon.stub().resolves({
         readableStreamBody: (async function* () {
-          yield Buffer.alloc(0);
+          // Real Node streams for 0-byte blobs yield no chunks
         })(),
       }),
     } as any);

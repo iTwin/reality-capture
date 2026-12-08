@@ -317,6 +317,54 @@ class TestRealityDataHandler:
         assert json.loads(patch_calls[1].request.body) == {"authoring": False}
 
     @responses.activate
+    def test_upload_data_preserves_failure_when_authoring_reset_raises(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        mock_client_instance.upload_blob.side_effect = mock_blob_except
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        with open(f"{self.data_folder}/reality_data_get_200.json", 'r') as payload_data:
+            pl_author = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/writeaccess',
+                      json=payload, status=200)
+        responses.add(responses.PATCH,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}',
+                      json=pl_author, status=200)
+        responses.add(responses.PATCH,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}',
+                      body=RuntimeError("token refresh failed"))
+
+        r = self.rdh.upload_data(rd_id, f"{self.data_folder}/reality_data_read_access_200.json")
+        assert r.is_error()
+        assert r.get_response_status_code() == 500
+        assert r.error.error.code == "UploadFailure"
+
+    @responses.activate
+    def test_upload_data_propagates_authoring_reset_exception_when_upload_ok(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        mock_client_instance.upload_blob.side_effect = mock_blob
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        with open(f"{self.data_folder}/reality_data_get_200.json", 'r') as payload_data:
+            pl_author = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/writeaccess',
+                      json=payload, status=200)
+        responses.add(responses.PATCH,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}',
+                      json=pl_author, status=200)
+        responses.add(responses.PATCH,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}',
+                      body=RuntimeError("token refresh failed"))
+
+        with pytest.raises(RuntimeError, match="token refresh failed"):
+            self.rdh.upload_data(rd_id, f"{self.data_folder}/reality_data_read_access_200.json")
+
+    @responses.activate
     def test_download_data_link_error(self):
         rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
         responses.add(responses.GET,

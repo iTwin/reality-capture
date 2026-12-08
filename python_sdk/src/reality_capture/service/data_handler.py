@@ -259,12 +259,22 @@ class RealityDataHandler:
         r = self._set_authoring(reality_data_id, True)
         if r.is_error():
             return Response(r.status_code, r.error, None)
+        resp = None
+        upload_exc = None
         try:
             resp = _DataHandler.upload_data(rlink.value.links.container_url.href,
                                             src, reality_data_dst, self._progress_hook, self._service._proxies)
+        except BaseException as exc:
+            upload_exc = exc
+            raise
         finally:
-            r = self._set_authoring(reality_data_id, False)
-        if not resp.is_error() and r.is_error():
+            try:
+                r = self._set_authoring(reality_data_id, False)
+            except Exception:
+                if upload_exc is None and (resp is None or not resp.is_error()):
+                    raise
+                r = None
+        if not resp.is_error() and r is not None and r.is_error():
             return Response(r.status_code, r.error, None)
         return resp
 
