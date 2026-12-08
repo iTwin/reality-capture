@@ -422,6 +422,69 @@ class TestRealityDataHandler:
             assert os.path.exists(os.path.join(tmp_dir, "..hidden.txt"))
 
     @responses.activate
+    def test_upload_zero_byte_file_with_progress_hook(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+
+        def mock_zero_upload(*args, **kwargs):
+            if "progress_hook" in kwargs and kwargs["progress_hook"] is not None:
+                kwargs["progress_hook"](0, 0)
+
+        mock_client_instance.upload_blob.side_effect = mock_zero_upload
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        with open(f"{self.data_folder}/reality_data_get_200.json", 'r') as payload_data:
+            pl_author = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/writeaccess',
+                      json=payload, status=200)
+        responses.add(responses.PATCH,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}',
+                      json=pl_author, status=200)
+
+        reported = []
+        self.rdh.set_progress_hook(lambda pct: (reported.append(pct), True)[1])
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            empty_file = os.path.join(tmp_dir, "empty.txt")
+            open(empty_file, "wb").close()
+            r = self.rdh.upload_data(rd_id, empty_file)
+        assert not r.is_error()
+        assert r.get_response_status_code() == 200
+        assert reported == [100.0]
+
+    @responses.activate
+    def test_download_zero_byte_blob_with_progress_hook(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob("empty.txt", 0)]
+
+        def mock_zero_download(*args, **kwargs):
+            if "progress_hook" in kwargs and kwargs["progress_hook"] is not None:
+                kwargs["progress_hook"](0, 0)
+            mock_stream = MagicMock()
+            mock_stream.readinto.return_value = 0
+            return mock_stream
+
+        mock_client_instance.download_blob.side_effect = mock_zero_download
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/readaccess',
+                      json=payload, status=200)
+
+        reported = []
+        self.rdh.set_progress_hook(lambda pct: (reported.append(pct), True)[1])
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            r = self.rdh.download_data(rd_id, tmp_dir)
+            assert not r.is_error()
+            assert r.get_response_status_code() == 200
+            assert os.path.exists(os.path.join(tmp_dir, "empty.txt"))
+        assert reported == [100.0]
+
+    @responses.activate
     def test_download_data_partial_file_removed(self, mock_container_client_default):
         mock_client_class, mock_client_instance = mock_container_client_default
         MyBlob = namedtuple("MyBlob", ["name", "size"])

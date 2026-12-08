@@ -111,9 +111,11 @@ class _DataHandler {
         if (progressHook) {
           downloadedValues[blobName] = loaded;
           const percent =
-            (Object.values(downloadedValues).reduce((a, b) => a + b, 0) /
-              totalSize) *
-            100;
+            totalSize > 0
+              ? (Object.values(downloadedValues).reduce((a, b) => a + b, 0) /
+                  totalSize) *
+                100
+              : 100;
           proceed = proceed && progressHook(percent);
           if (!proceed)
             throw new Error("Download interrupted by callback function");
@@ -181,9 +183,11 @@ class _DataHandler {
           if (progressHook) {
             uploadedValues[fileName] = loaded;
             const percent =
-              (Object.values(uploadedValues).reduce((a, b) => a + b, 0) /
-                totalSize) *
-              100;
+              totalSize > 0
+                ? (Object.values(uploadedValues).reduce((a, b) => a + b, 0) /
+                    totalSize) *
+                  100
+                : 100;
             proceed = proceed && progressHook(percent);
             if (!proceed)
               throw new Error("Upload interrupted by callback function");

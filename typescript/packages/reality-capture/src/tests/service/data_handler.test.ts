@@ -61,6 +61,39 @@ describe("BucketDataHandler uploads", function () {
     expect(response.status_code).to.equal(200);
     expect(getBlockBlobClient.called).to.equal(false);
   });
+
+  it("reports 100% progress instead of NaN when uploading a zero-byte file", async function () {
+    const emptyFile = path.join(tempRoot, "empty.txt");
+    fs.writeFileSync(emptyFile, "");
+
+    const authorizationClient = {
+      getAccessToken: sinon.stub().resolves("token"),
+    } as AuthorizationClient;
+    const handler = new BucketDataHandler(authorizationClient);
+    const reported: number[] = [];
+    handler.setProgressHook((pct) => {
+      reported.push(pct);
+      return true;
+    });
+    sinon.stub(RealityCaptureService.prototype, "getBucket").resolves(
+      new Response(200, null, {
+        bucket: { iTwinId: "itwin-id" },
+        _links: {
+          containerUrl: { href: "https://example.test/container?sas=token" },
+        },
+      }),
+    );
+    sinon.stub(ContainerClient.prototype, "getBlockBlobClient").returns({
+      upload: sinon.stub().callsFake(async (_data: any, _len: number, opts: any) => {
+        opts?.onProgress?.({ loadedBytes: 0 });
+      }),
+    } as any);
+
+    const response = await handler.uploadData("itwin-id", emptyFile);
+
+    expect(response.status_code).to.equal(200);
+    expect(reported).to.deep.equal([100]);
+  });
 });
 
 describe("RealityDataHandler uploads", function () {
@@ -247,5 +280,32 @@ describe("BucketDataHandler downloads", function () {
 
     expect(response.status_code).to.equal(200);
     expect(fs.existsSync(path.join(tempRoot, "..hidden.txt"))).to.equal(true);
+  });
+
+  it("reports 100% progress instead of NaN when downloading a zero-byte blob", async function () {
+    const reported: number[] = [];
+    handler.setProgressHook((pct) => {
+      reported.push(pct);
+      return true;
+    });
+    sinon.stub(ContainerClient.prototype, "listBlobsFlat").callsFake(() => {
+      async function* gen() {
+        yield { name: "empty.txt", properties: { contentLength: 0 } } as any;
+      }
+      return gen() as any;
+    });
+    sinon.stub(ContainerClient.prototype, "getBlobClient").returns({
+      download: sinon.stub().resolves({
+        readableStreamBody: (async function* () {
+          yield Buffer.alloc(0);
+        })(),
+      }),
+    } as any);
+
+    const response = await handler.downloadData("itwin-id", tempRoot);
+
+    expect(response.status_code).to.equal(200);
+    expect(reported).to.deep.equal([100]);
+    expect(fs.existsSync(path.join(tempRoot, "empty.txt"))).to.equal(true);
   });
 });

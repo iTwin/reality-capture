@@ -87,7 +87,7 @@ class _DataHandler:
             def _download_callback(current, _):
                 nonlocal downloaded_values
                 downloaded_values[blob_tuple[0]] = current
-                percentage = (sum(downloaded_values.values()) / total_size) * 100
+                percentage = (sum(downloaded_values.values()) / total_size) * 100 if total_size > 0 else 100.0
                 nonlocal proceed
                 if progress_hook is not None:
                     proceed = proceed and progress_hook(percentage)
@@ -141,7 +141,7 @@ class _DataHandler:
             def _upload_callback(current, _):
                 nonlocal uploaded_values
                 uploaded_values[file_tuple[0]] = current
-                percentage = (sum(uploaded_values.values()) / total_size) * 100
+                percentage = (sum(uploaded_values.values()) / total_size) * 100 if total_size > 0 else 100.0
                 nonlocal proceed
                 if progress_hook is not None:
                     proceed = proceed and progress_hook(percentage)
