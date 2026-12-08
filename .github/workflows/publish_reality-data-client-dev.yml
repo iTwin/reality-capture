@@ -3,26 +3,24 @@ name: (DevReleaseV1) Publish reality-data-client dev
 on: workflow_dispatch
 
 jobs:
-  # Fail fast: without these secrets the pipeline would only fail at the publish step.
+  # Fail fast: without this secret the pipeline would only fail at the publish step.
   verify_credentials:
     runs-on: ubuntu-latest
     steps:
       - name: Verify release credentials
         env:
           HAS_GH_TOKEN: ${{ secrets.IMJS_ADMIN_GH_TOKEN != '' }}
-          HAS_NPM_TOKEN: ${{ secrets.NPMJS_PUBLISH_ITWIN != '' }}
         run: |
           if [ "$HAS_GH_TOKEN" != "true" ]; then
             echo "::error::The IMJS_ADMIN_GH_TOKEN secret is not configured. It is required to check out the repository."
             exit 1
           fi
-          if [ "$HAS_NPM_TOKEN" != "true" ]; then
-            echo "::error::The NPMJS_PUBLISH_ITWIN secret is not configured. It is required to publish to npm."
-            exit 1
-          fi
 
   publish:
     needs: verify_credentials
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ${{ matrix.operating-system }}
     strategy:
       matrix:
@@ -70,5 +68,3 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           pnpm version-bump-dev
           pnpm publish-packages-dev
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPMJS_PUBLISH_ITWIN }}
