@@ -17,6 +17,7 @@ from reality_capture.specifications.segmentation2d import Segmentation2DSpecific
 from reality_capture.specifications.segmentation3d import Segmentation3DSpecifications
 from reality_capture.specifications.segmentation_orthophoto import SegmentationOrthophotoSpecifications
 from reality_capture.specifications.tiling import TilingSpecifications
+from reality_capture.specifications.training import TrainingO2DSpecifications
 from reality_capture.specifications.touchup import TouchUpImportSpecifications, TouchUpExportSpecifications
 from reality_capture.specifications.water_constraints import WaterConstraintsSpecifications
 from reality_capture.specifications.clearance_checker import ClearanceCheckerSpecifications
@@ -403,6 +404,31 @@ class TestJobValidator:
         job = Job(**j)
         assert isinstance(job.specifications, ClearanceFootprintSpecifications)
 
+    def test_validation_training_o2d(self):
+        j = self.j_base.copy()
+        j["type"] = "TrainingO2D"
+        j["specifications"] = {
+            "inputs": {
+                "objects2Ds": ["scene_id"],
+                "detectorName": "detector"
+            },
+            "outputs": {
+                "detector": "detector/1.0"
+            },
+            "options": {
+                "epochs": 10,
+                "versionNumber": "1.0",
+                "features": ["RGB"]
+            }
+        }
+        job = Job(**j)
+        assert job.type == JobType.TRAINING_O2D
+        assert isinstance(job.specifications, TrainingO2DSpecifications)
+        assert job.specifications.inputs.objects2ds == ["scene_id"]
+        assert job.specifications.outputs.detector == "detector/1.0"
+        assert job.get_appropriate_service() == Service.ANALYSIS
+        assert job.model_dump(mode="json", by_alias=True, exclude_none=True)["specifications"] == j["specifications"]
+
     def test_validation_unsupported_job_type_raises(self):
         j = self.j_base.copy()
         j["specifications"] = {"inputs": {}, "outputs": {}}
@@ -535,6 +561,9 @@ class TestJobValidator:
         JobType.WATER_CONSTRAINTS: (job_module.WaterConstraintsSpecificationsCreate,
                                     {"inputs": {"modelingReference": "reference", "scene": "scene"},
                                      "outputs": ["constraints"]}),
+        JobType.TRAINING_O2D: (job_module.TrainingO2DSpecificationsCreate,
+                               {"inputs": {"objects2Ds": ["objects"], "detectorName": "detector"},
+                                "outputs": ["detector"]}),
         JobType.TRAINING_S3D: (job_module.TrainingS3DSpecificationsCreate,
                                {"inputs": {"segmentations3D": ["segmentation"], "detectorName": "detector"},
                                 "outputs": ["detector"]}),
@@ -580,7 +609,7 @@ class TestJobValidator:
 
     @pytest.mark.parametrize("as_model", [False, True], ids=["dict", "model"])
     @pytest.mark.parametrize("job_type", [
-        JobType.CALIBRATION, JobType.POINT_CLOUD_OPTIMIZATION, JobType.MESH_OPTIMIZATION,
+        JobType.CALIBRATION, JobType.POINT_CLOUD_OPTIMIZATION, JobType.MESH_OPTIMIZATION, JobType.TRAINING_O2D,
     ])
     def test_create_rejects_specifications_for_another_job_type(self, as_model, job_type):
         specifications = {"inputs": {"pointCloud": "point_cloud"}}

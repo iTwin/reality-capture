@@ -59,6 +59,8 @@ import {
   WaterConstraintsSpecificationsSchema,
 } from "../specifications/water_constraints";
 import {
+  TrainingO2DSpecificationsCreateSchema,
+  TrainingO2DSpecificationsSchema,
   TrainingS3DSpecificationsCreateSchema,
   TrainingS3DSpecificationsSchema,
 } from "../specifications/training";
@@ -143,6 +145,7 @@ export enum JobType {
   SEGMENTATION_3D = "Segmentation3D",
   SEGMENTATION_ORTHOPHOTO = "SegmentationOrthophoto",
   TILING = "Tiling",
+  TRAINING_O2D = "TrainingO2D",
   TRAINING_S3D = "TrainingS3D",
   TOUCH_UP_IMPORT = "TouchUpImport",
   TOUCH_UP_EXPORT = "TouchUpExport",
@@ -192,6 +195,7 @@ export function getAppropriateService(jt: JobType): Service {
       JobType.EVAL_O3D,
       JobType.EVAL_S2D,
       JobType.EVAL_S3D,
+      JobType.TRAINING_O2D,
       JobType.TRAINING_S3D,
       JobType.CLEARANCE_CHECKER,
       JobType.CLEARANCE_FOOTPRINT,
@@ -262,6 +266,7 @@ export const JobCreateSchema = z.discriminatedUnion("type", [
   createJobVariant(JobType.TOUCH_UP_EXPORT, TouchUpExportSpecificationsCreateSchema),
   createJobVariant(JobType.TOUCH_UP_IMPORT, TouchUpImportSpecificationsCreateSchema),
   createJobVariant(JobType.WATER_CONSTRAINTS, WaterConstraintsSpecificationsCreateSchema),
+  createJobVariant(JobType.TRAINING_O2D, TrainingO2DSpecificationsCreateSchema),
   createJobVariant(JobType.TRAINING_S3D, TrainingS3DSpecificationsCreateSchema),
   createJobVariant(JobType.POINT_CLOUD_CONVERSION, PointCloudConversionSpecificationsCreateSchema),
   createJobVariant(JobType.MESH_SAMPLING, MeshSamplingSpecificationsCreateSchema),
@@ -407,6 +412,11 @@ export const JobSchema = z.discriminatedUnion("type", [
     ...CommonFields,
     type: z.literal("Tiling"),
     specifications: TilingSpecificationsSchema,
+  }),
+  z.object({
+    ...CommonFields,
+    type: z.literal("TrainingO2D"),
+    specifications: TrainingO2DSpecificationsSchema,
   }),
   z.object({
     ...CommonFields,

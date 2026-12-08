@@ -89,6 +89,9 @@ describe("JobCreateSchema", () => {
       inputs: { orthophoto: "ortho", orthophotoSegmentationDetector: "detector" }, outputs: ["segmentation2D"],
     },
     [JobType.TILING]: { inputs: { scene: "scene" }, outputs: ["modelingReference"] },
+    [JobType.TRAINING_O2D]: {
+      inputs: { objects2Ds: ["objects"], detectorName: "detector" }, outputs: ["detector"],
+    },
     [JobType.TRAINING_S3D]: {
       inputs: { segmentations3D: ["segmentation"], detectorName: "detector" }, outputs: ["detector"],
     },
@@ -121,6 +124,7 @@ describe("JobCreateSchema", () => {
     [JobType.EVAL_S3D, specificationsByType[JobType.EVAL_S2D]],
     [JobType.CALIBRATION, specificationsByType[JobType.POINT_CLOUD_CONVERSION]],
     [JobType.MESH_SAMPLING, specificationsByType[JobType.MESH_OPTIMIZATION]],
+    [JobType.TRAINING_O2D, specificationsByType[JobType.TRAINING_S3D]],
   ]) {
     it(`rejects specifications for another job type when creating ${type}`, () => {
       const result = JobCreateSchema.safeParse({ type, iTwinId: "itwin", specifications });
