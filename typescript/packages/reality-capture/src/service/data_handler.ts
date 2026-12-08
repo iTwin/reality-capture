@@ -178,37 +178,41 @@ class _DataHandler {
 
     const downloadBlob = async (blobEntry: [string, number, string]) => {
       const [blobName, blobSize, filePath] = blobEntry;
-      const blockBlobClient = client.getBlobClient(blobName);
-      let loaded = 0;
-      let reportedChunk = false;
-      const downloadResponse = await blockBlobClient.download();
-      const chunks: Buffer[] = [];
-      for await (const chunk of downloadResponse.readableStreamBody!) {
-        reportedChunk = true;
-        loaded += chunk.length;
-        chunks.push(chunk as Buffer);
-        if (progressHook) {
-          downloadedValues[blobName] = loaded;
-          const percent =
-            totalSize > 0
-              ? (Object.values(downloadedValues).reduce((a, b) => a + b, 0) /
-                  totalSize) *
-                100
-              : 100;
-          proceed = proceed && progressHook(percent);
+      const blobClient = client.getBlobClient(blobName);
+      let reportedProgress = false;
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      try {
+        await blobClient.downloadToFile(filePath, 0, undefined, {
+          onProgress: (ev) => {
+            reportedProgress = true;
+            if (progressHook) {
+              downloadedValues[blobName] = ev.loadedBytes;
+              const percent =
+                totalSize > 0
+                  ? (Object.values(downloadedValues).reduce((a, b) => a + b, 0) /
+                      totalSize) *
+                    100
+                  : 100;
+              proceed = proceed && progressHook(percent);
+              if (!proceed)
+                throw new Error("Download interrupted by callback function");
+            }
+          },
+        });
+        if (!reportedProgress && progressHook && totalSize === 0) {
+          downloadedValues[blobName] = 0;
+          proceed = proceed && progressHook(100);
           if (!proceed)
             throw new Error("Download interrupted by callback function");
         }
+      } catch (err) {
+        try {
+          fs.rmSync(filePath, { force: true });
+        } catch {
+          // Ignore cleanup errors to preserve the primary download error
+        }
+        throw err;
       }
-      if (!reportedChunk && progressHook && totalSize === 0) {
-        downloadedValues[blobName] = 0;
-        proceed = proceed && progressHook(100);
-        if (!proceed)
-          throw new Error("Download interrupted by callback function");
-      }
-      // Write file
-      fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      fs.writeFileSync(filePath, Buffer.concat(chunks));
       downloadedValues[blobName] = blobSize;
     };
 
@@ -279,14 +283,12 @@ class _DataHandler {
       const blockBlobClient = client.getBlockBlobClient(
         path.posix.join(realityDataDst, fileName),
       );
-      let loaded = 0;
-      const data = fs.readFileSync(filePath);
-      // Simulate progress with one chunk for demo (implement chunked upload for real progress)
-      await blockBlobClient.upload(data, data.length, {
+      let reportedProgress = false;
+      await blockBlobClient.uploadFile(filePath, {
         onProgress: (ev) => {
-          loaded = ev.loadedBytes;
+          reportedProgress = true;
           if (progressHook) {
-            uploadedValues[fileName] = loaded;
+            uploadedValues[fileName] = ev.loadedBytes;
             const percent =
               totalSize > 0
                 ? (Object.values(uploadedValues).reduce((a, b) => a + b, 0) /
@@ -300,6 +302,12 @@ class _DataHandler {
         },
         blobHTTPHeaders: { blobContentType: "application/octet-stream" },
       });
+      if (!reportedProgress && progressHook && totalSize === 0) {
+        uploadedValues[fileName] = 0;
+        proceed = proceed && progressHook(100);
+        if (!proceed)
+          throw new Error("Upload interrupted by callback function");
+      }
       uploadedValues[fileName] = fileSize;
     };
 

@@ -84,9 +84,80 @@ describe("BucketDataHandler uploads", function () {
       }),
     );
     sinon.stub(ContainerClient.prototype, "getBlockBlobClient").returns({
-      upload: sinon.stub().callsFake(async (_data: any, _len: number, opts: any) => {
+      uploadFile: sinon.stub().callsFake(async (_filePath: string, opts: any) => {
         opts?.onProgress?.({ loadedBytes: 0 });
       }),
+    } as any);
+
+    const response = await handler.uploadData("itwin-id", emptyFile);
+
+    expect(response.status_code).to.equal(200);
+    expect(reported).to.deep.equal([100]);
+  });
+
+  it("streams files with uploadFile and reports progress across chunks", async function () {
+    const dataFile = path.join(tempRoot, "payload.bin");
+    fs.writeFileSync(dataFile, Buffer.alloc(10));
+
+    const authorizationClient = {
+      getAccessToken: sinon.stub().resolves("token"),
+    } as AuthorizationClient;
+    const handler = new BucketDataHandler(authorizationClient);
+    const reported: number[] = [];
+    handler.setProgressHook((pct) => {
+      reported.push(pct);
+      return true;
+    });
+    sinon.stub(RealityCaptureService.prototype, "getBucket").resolves(
+      new Response(200, null, {
+        bucket: { iTwinId: "itwin-id" },
+        _links: {
+          containerUrl: { href: "https://example.test/container?sas=token" },
+        },
+      }),
+    );
+    const uploadFileStub = sinon.stub().callsFake(async (filePath: string, opts: any) => {
+      expect(filePath).to.equal(dataFile);
+      expect(opts?.blobHTTPHeaders).to.deep.equal({
+        blobContentType: "application/octet-stream",
+      });
+      opts?.onProgress?.({ loadedBytes: 5 });
+      opts?.onProgress?.({ loadedBytes: 10 });
+    });
+    sinon.stub(ContainerClient.prototype, "getBlockBlobClient").returns({
+      uploadFile: uploadFileStub,
+    } as any);
+
+    const response = await handler.uploadData("itwin-id", dataFile);
+
+    expect(response.status_code).to.equal(200);
+    expect(uploadFileStub.calledOnce).to.equal(true);
+    expect(reported).to.deep.equal([50, 100]);
+  });
+
+  it("reports 100% progress when uploading a zero-byte file without onProgress firing", async function () {
+    const emptyFile = path.join(tempRoot, "empty.txt");
+    fs.writeFileSync(emptyFile, "");
+
+    const authorizationClient = {
+      getAccessToken: sinon.stub().resolves("token"),
+    } as AuthorizationClient;
+    const handler = new BucketDataHandler(authorizationClient);
+    const reported: number[] = [];
+    handler.setProgressHook((pct) => {
+      reported.push(pct);
+      return true;
+    });
+    sinon.stub(RealityCaptureService.prototype, "getBucket").resolves(
+      new Response(200, null, {
+        bucket: { iTwinId: "itwin-id" },
+        _links: {
+          containerUrl: { href: "https://example.test/container?sas=token" },
+        },
+      }),
+    );
+    sinon.stub(ContainerClient.prototype, "getBlockBlobClient").returns({
+      uploadFile: sinon.stub().resolves({}),
     } as any);
 
     const response = await handler.uploadData("itwin-id", emptyFile);
@@ -279,10 +350,10 @@ describe("BucketDataHandler downloads", function () {
       return gen() as any;
     });
     const getBlobClient = sinon.stub(ContainerClient.prototype, "getBlobClient").callsFake((blobName: string) => ({
-      download: sinon.stub().resolves({
-        readableStreamBody: (async function* () {
-          yield Buffer.from(`data:${blobName}`);
-        })(),
+      downloadToFile: sinon.stub().callsFake(async (filePath: string, _offset: number, _count: undefined, opts: any) => {
+        const content = `data:${blobName}`;
+        fs.writeFileSync(filePath, content);
+        opts?.onProgress?.({ loadedBytes: 4 });
       }),
     }) as any);
     return { listBlobsFlat, getBlobClient };
@@ -423,7 +494,7 @@ describe("BucketDataHandler downloads", function () {
     expect(getBlobClient.called).to.equal(false);
   });
 
-  it("reports 100% progress when downloading a zero-byte blob with an empty stream", async function () {
+  it("reports 100% progress when downloading a zero-byte blob without onProgress firing", async function () {
     const reported: number[] = [];
     handler.setProgressHook((pct) => {
       reported.push(pct);
@@ -436,10 +507,8 @@ describe("BucketDataHandler downloads", function () {
       return gen() as any;
     });
     sinon.stub(ContainerClient.prototype, "getBlobClient").returns({
-      download: sinon.stub().resolves({
-        readableStreamBody: (async function* () {
-          // Real Node streams for 0-byte blobs yield no chunks
-        })(),
+      downloadToFile: sinon.stub().callsFake(async (filePath: string) => {
+        fs.writeFileSync(filePath, "");
       }),
     } as any);
 
@@ -448,6 +517,49 @@ describe("BucketDataHandler downloads", function () {
     expect(response.status_code).to.equal(200);
     expect(reported).to.deep.equal([100]);
     expect(fs.existsSync(path.join(tempRoot, "empty.txt"))).to.equal(true);
+  });
+
+  it("removes partial file when downloadToFile fails", async function () {
+    sinon.stub(ContainerClient.prototype, "listBlobsFlat").callsFake(() => {
+      async function* gen() {
+        yield { name: "partial.bin", properties: { contentLength: 100 } } as any;
+      }
+      return gen() as any;
+    });
+    sinon.stub(ContainerClient.prototype, "getBlobClient").returns({
+      downloadToFile: sinon.stub().callsFake(async (filePath: string) => {
+        fs.writeFileSync(filePath, "partial-data");
+        throw new Error("connection reset");
+      }),
+    } as any);
+
+    const response = await handler.downloadData("itwin-id", tempRoot);
+
+    expect(response.status_code).to.equal(500);
+    expect(response.error!.error.code).to.equal("DownloadFailure");
+    expect(fs.existsSync(path.join(tempRoot, "partial.bin"))).to.equal(false);
+  });
+
+  it("removes partial file when download is interrupted by progress hook", async function () {
+    handler.setProgressHook(() => false);
+    sinon.stub(ContainerClient.prototype, "listBlobsFlat").callsFake(() => {
+      async function* gen() {
+        yield { name: "interrupted.bin", properties: { contentLength: 100 } } as any;
+      }
+      return gen() as any;
+    });
+    sinon.stub(ContainerClient.prototype, "getBlobClient").returns({
+      downloadToFile: sinon.stub().callsFake(async (filePath: string, _offset: number, _count: undefined, opts: any) => {
+        fs.writeFileSync(filePath, "partial-data");
+        opts?.onProgress?.({ loadedBytes: 50 });
+      }),
+    } as any);
+
+    const response = await handler.downloadData("itwin-id", tempRoot);
+
+    expect(response.status_code).to.equal(499);
+    expect(response.error!.error.code).to.equal("DownloadInterrupted");
+    expect(fs.existsSync(path.join(tempRoot, "interrupted.bin"))).to.equal(false);
   });
 });
 
