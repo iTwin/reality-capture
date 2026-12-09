@@ -75,8 +75,6 @@ class _DataHandler:
 
         def _worker_loop() -> None:
             while True:
-                if cancel_event is not None and cancel_event.is_set():
-                    return
                 with iter_lock:
                     if first_error or (cancel_event is not None and cancel_event.is_set()):
                         return

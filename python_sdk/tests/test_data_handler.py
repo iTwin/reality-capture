@@ -1411,5 +1411,51 @@ class TestDataHandlerConcurrency:
         assert hook_calls == 1
         assert os.listdir(tmp_path) == []
 
+    def test_empty_upload_and_download_succeed_without_transfers(self, mock_container_client_default, tmp_path):
+        _, mock_client_instance = mock_container_client_default
+        mock_client_instance.list_blobs.return_value = []
+
+        r_up = _DataHandler.upload_data("https://example.invalid/container", str(tmp_path), "", None)
+        assert not r_up.is_error()
+        assert r_up.get_response_status_code() == 200
+        assert not mock_client_instance.upload_blob.called
+
+        r_dl = _DataHandler.download_data("https://example.invalid/container", str(tmp_path), "", None)
+        assert not r_dl.is_error()
+        assert r_dl.get_response_status_code() == 200
+        assert not mock_client_instance.download_blob.called
+
+    def test_download_discards_temp_file_if_cancelled_before_rename(self, mock_container_client_default, tmp_path):
+        _, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob("fail.bin", 10), MyBlob("late.bin", 10)]
+
+        failed_event = threading.Event()
+
+        def download_side_effect(blob_name, *args, **kwargs):
+            stream = MagicMock()
+            if blob_name == "fail.bin":
+                def fail_readinto(f):
+                    f.write(b"x")
+                    failed_event.set()
+                    raise RuntimeError("boom")
+                stream.readinto.side_effect = fail_readinto
+            else:
+                def late_readinto(f):
+                    failed_event.wait(timeout=2.0)
+                    time.sleep(0.02)
+                    return f.write(b"late-data")
+                stream.readinto.side_effect = late_readinto
+            return stream
+
+        mock_client_instance.download_blob.side_effect = download_side_effect
+        r = _DataHandler.download_data("https://example.invalid/container", str(tmp_path), "", None)
+
+        assert r.is_error()
+        assert r.get_response_status_code() == 500
+        assert r.error.error.code == "DownloadFailure"
+        assert os.listdir(tmp_path) == []
+
+
 
 
