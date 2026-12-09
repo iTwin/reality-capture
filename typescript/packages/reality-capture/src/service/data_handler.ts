@@ -72,12 +72,45 @@ class _DataHandler {
     return [];
   }
 
-  static _getNbThreads(files: Array<[string, number]>): number {
-    const sizeThreshold = 5 * 1024 * 1024; // 5mb
+  static _getConcurrency(files: Array<[string, number]>): number {
+    if (files.length === 0) return 0;
+    const sizeThreshold = 5 * 1024 * 1024; // 5 MiB
     const nbSmallFiles = files.filter(
-      ([_, size]) => size <= sizeThreshold,
+      ([, size]) => size <= sizeThreshold,
     ).length;
-    return Math.min(32, 4 + Math.floor(nbSmallFiles / 100));
+    return Math.min(files.length, 32, 4 + Math.floor(nbSmallFiles / 100));
+  }
+
+  static async _runWithConcurrency<T>(
+    items: T[],
+    concurrency: number,
+    worker: (item: T) => Promise<void>,
+  ): Promise<void> {
+    if (items.length === 0) return;
+    const workerCount = Math.max(1, Math.min(concurrency, items.length));
+    let nextIndex = 0;
+    let firstError: unknown;
+    let hasError = false;
+
+    const runWorker = async () => {
+      while (!hasError && nextIndex < items.length) {
+        const item = items[nextIndex++];
+        try {
+          await worker(item);
+        } catch (err) {
+          if (!hasError) {
+            hasError = true;
+            firstError = err;
+          }
+          return;
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+    if (hasError) {
+      throw firstError;
+    }
   }
 
   static _matchesPrefix(blobName: string, src: string): boolean {
@@ -162,17 +195,13 @@ class _DataHandler {
     progressHook: ProgressHook,
   ): Promise<Response<null>> {
     const client = new ContainerClient(containerUrl);
-    const blobs = [];
+    const blobs: Array<[string, number]> = [];
     const listOptions = src ? { prefix: src } : undefined;
     for await (const blob of client.listBlobsFlat(listOptions)) {
       if (_DataHandler._matchesPrefix(blob.name, src))
         blobs.push([blob.name, blob.properties.contentLength || 0]);
     }
-    //const nbThreads = _DataHandler._getNbThreads(blobs);
-    const totalSize = blobs.reduce(
-      (acc, [, size]) => acc + (size as number),
-      0,
-    );
+    const totalSize = blobs.reduce((acc, [, size]) => acc + size, 0);
     let proceed = true;
     const downloadedValues: { [k: string]: number } = {};
 
@@ -236,10 +265,8 @@ class _DataHandler {
         resolvedBlobs.push([blobName, blobSize, filePath]);
       }
 
-      // TODO: Implement parallel downloads in Node.js. Here it's sequential for demo purposes.
-      for (const blobEntry of resolvedBlobs) {
-        await downloadBlob(blobEntry);
-      }
+      const concurrency = _DataHandler._getConcurrency(blobs);
+      await _DataHandler._runWithConcurrency(resolvedBlobs, concurrency, downloadBlob);
     } catch (err: any) {
       if (err.message === "Download interrupted by callback function") {
         const de = {
@@ -272,6 +299,8 @@ class _DataHandler {
     if (validationError) return validationError;
     const isDirectory = fs.lstatSync(src).isDirectory();
     const files = _DataHandler._getFilesAndSizes(src);
+    const concurrency = _DataHandler._getConcurrency(files);
+    const blockConcurrency = Math.min(16, Math.max(1, Math.floor(32 / Math.max(1, concurrency))));
     const totalSize = files.reduce((acc, [, size]) => acc + size, 0);
     let proceed = true;
     const uploadedValues: { [k: string]: number } = {};
@@ -285,6 +314,7 @@ class _DataHandler {
       );
       let reportedProgress = false;
       await blockBlobClient.uploadFile(filePath, {
+        concurrency: blockConcurrency,
         onProgress: (ev) => {
           reportedProgress = true;
           if (progressHook) {
@@ -312,9 +342,7 @@ class _DataHandler {
     };
 
     try {
-      for (const fileTuple of files) {
-        await uploadFile(fileTuple);
-      }
+      await _DataHandler._runWithConcurrency(files, concurrency, uploadFile);
     } catch (err: any) {
       if (err.message === "Upload interrupted by callback function") {
         const de = {

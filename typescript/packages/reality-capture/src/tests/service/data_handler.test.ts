@@ -166,6 +166,47 @@ describe("BucketDataHandler uploads", function () {
     expect(reported).to.deep.equal([100]);
   });
 
+  it("uploads multiple files concurrently with bounded worker and block concurrency", async function () {
+    for (let i = 0; i < 10; i++) {
+      fs.writeFileSync(path.join(tempRoot, `file-${i}.bin`), Buffer.alloc(4));
+    }
+
+    const authorizationClient = {
+      getAccessToken: sinon.stub().resolves("token"),
+    } as AuthorizationClient;
+    const handler = new BucketDataHandler(authorizationClient);
+    sinon.stub(RealityCaptureService.prototype, "getBucket").resolves(
+      new Response(200, null, {
+        bucket: { iTwinId: "itwin-id" },
+        _links: {
+          containerUrl: { href: "https://example.test/container?sas=token" },
+        },
+      }),
+    );
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const seenBlockConcurrencies: number[] = [];
+    const uploadFileStub = sinon.stub().callsFake(async (_filePath: string, opts: any) => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      seenBlockConcurrencies.push(opts?.concurrency);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      inFlight--;
+    });
+    sinon.stub(ContainerClient.prototype, "getBlockBlobClient").returns({
+      uploadFile: uploadFileStub,
+    } as any);
+
+    const response = await handler.uploadData("itwin-id", tempRoot);
+
+    expect(response.status_code).to.equal(200);
+    expect(uploadFileStub.callCount).to.equal(10);
+    expect(maxInFlight).to.be.greaterThan(1);
+    expect(maxInFlight).to.be.at.most(4);
+    expect(seenBlockConcurrencies.every((c) => c === 8)).to.equal(true);
+  });
+
   it("returns 400 InvalidSourcePath when source path does not exist", async function () {
     const authorizationClient = {
       getAccessToken: sinon.stub().resolves("token"),
@@ -560,6 +601,68 @@ describe("BucketDataHandler downloads", function () {
     expect(response.status_code).to.equal(499);
     expect(response.error!.error.code).to.equal("DownloadInterrupted");
     expect(fs.existsSync(path.join(tempRoot, "interrupted.bin"))).to.equal(false);
+  });
+
+  it("downloads multiple blobs concurrently with bounded concurrency", async function () {
+    const blobNames = Array.from({ length: 10 }, (_, i) => `blob-${i}.txt`);
+    sinon.stub(ContainerClient.prototype, "listBlobsFlat").callsFake(() => {
+      async function* gen() {
+        for (const name of blobNames) {
+          yield { name, properties: { contentLength: 4 } } as any;
+        }
+      }
+      return gen() as any;
+    });
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    sinon.stub(ContainerClient.prototype, "getBlobClient").callsFake((blobName: string) => ({
+      downloadToFile: sinon.stub().callsFake(async (filePath: string) => {
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        fs.writeFileSync(filePath, `data:${blobName}`);
+        inFlight--;
+      }),
+    }) as any);
+
+    const response = await handler.downloadData("itwin-id", tempRoot);
+
+    expect(response.status_code).to.equal(200);
+    expect(maxInFlight).to.be.greaterThan(1);
+    expect(maxInFlight).to.be.at.most(4);
+    for (const name of blobNames) {
+      expect(fs.existsSync(path.join(tempRoot, name))).to.equal(true);
+    }
+  });
+
+  it("stops scheduling remaining downloads after a worker failure", async function () {
+    const blobNames = Array.from({ length: 10 }, (_, i) => `blob-${i}.txt`);
+    sinon.stub(ContainerClient.prototype, "listBlobsFlat").callsFake(() => {
+      async function* gen() {
+        for (const name of blobNames) {
+          yield { name, properties: { contentLength: 4 } } as any;
+        }
+      }
+      return gen() as any;
+    });
+
+    let started = 0;
+    sinon.stub(ContainerClient.prototype, "getBlobClient").callsFake(() => ({
+      downloadToFile: sinon.stub().callsFake(async () => {
+        const index = started++;
+        if (index === 0) {
+          throw new Error("boom");
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }),
+    }) as any);
+
+    const response = await handler.downloadData("itwin-id", tempRoot);
+
+    expect(response.status_code).to.equal(500);
+    expect(response.error!.error.code).to.equal("DownloadFailure");
+    expect(started).to.be.at.most(4);
   });
 });
 
