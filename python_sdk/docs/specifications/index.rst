@@ -33,6 +33,7 @@ Specifications regroup all the settings used to create jobs with our APIs.
     eval_s2d
     eval_s3d
     eval_sortho
+    training_o2d
     training_s3d
     training_change_detection
     clearance_footprint
@@ -40,6 +41,7 @@ Specifications regroup all the settings used to create jobs with our APIs.
     pc_conversion
     pc_optimization
     mesh_sampling
+    mesh_optimization
     tile_map_optimization
     vector_optimization
 
@@ -66,6 +68,7 @@ Analysis
 * :doc:`/specifications/segmentation3d` uses a point cloud segmentation detector to classify each point of a point cloud and create 3D features.
 * :doc:`/specifications/change_detection` will take two point clouds or two meshes to get 3D regions that capture the changes. With a trained change detector, it classifies the points of two point clouds instead.
 * :doc:`/specifications/eval_o2d`, :doc:`/specifications/eval_o3d`, :doc:`/specifications/eval_s2d`, :doc:`/specifications/eval_s3d` and :doc:`/specifications/eval_sortho` will compare a prediction to a reference for a specific detection.
+* :doc:`/specifications/training_o2d` will train a photo object detector from ContextScenes containing annotated images.
 * :doc:`/specifications/training_s3d` will train a Segmentation 3D detector from ContextScenes
 * :doc:`/specifications/training_change_detection` will train a point cloud change detector from pairs of segmented ContextScenes (times A and B)
 * :doc:`/specifications/clearance_footprint` will use a Segmentation 3D and Objects 3D to project the footprints of one class on another one
@@ -77,6 +80,7 @@ Conversion
 * :doc:`/specifications/pc_conversion` will convert a single point cloud from one format to another.
 * :doc:`/specifications/pc_optimization` will consolidate multiple point cloud to a given format.
 * :doc:`/specifications/mesh_sampling` will sample meshes and consolidate them to a given format.
+* :doc:`/specifications/mesh_optimization` will optimize mesh data into a single output.
 * :doc:`/specifications/tile_map_optimization` will consolidate tile maps to a given format.
 * :doc:`/specifications/vector_optimization` will consolidate vector data to a given format.
 

@@ -59,6 +59,8 @@ import {
   WaterConstraintsSpecificationsSchema,
 } from "../specifications/water_constraints";
 import {
+  TrainingO2DSpecificationsCreateSchema,
+  TrainingO2DSpecificationsSchema,
   TrainingS3DSpecificationsCreateSchema,
   TrainingS3DSpecificationsSchema,
   TrainingChangeDetectionSpecificationsCreateSchema,
@@ -106,6 +108,10 @@ import {
   MeshSamplingSpecificationsSchema,
 } from "../specifications/mesh_sampling";
 import {
+  MeshOptimizationSpecificationsCreateSchema,
+  MeshOptimizationSpecificationsSchema,
+} from "../specifications/mesh_optimization";
+import {
   PCOptimizationSpecificationsCreateSchema,
   PCOptimizationSpecificationsSchema,
 } from "../specifications/point_cloud_optimization";
@@ -141,6 +147,7 @@ export enum JobType {
   SEGMENTATION_3D = "Segmentation3D",
   SEGMENTATION_ORTHOPHOTO = "SegmentationOrthophoto",
   TILING = "Tiling",
+  TRAINING_O2D = "TrainingO2D",
   TRAINING_S3D = "TrainingS3D",
   TRAINING_CHANGE_DETECTION = "TrainingChangeDetection",
   TOUCH_UP_IMPORT = "TouchUpImport",
@@ -148,6 +155,7 @@ export enum JobType {
   WATER_CONSTRAINTS = "WaterConstraints",
   POINT_CLOUD_CONVERSION = "PointCloudConversion",
   MESH_SAMPLING = "MeshSampling",
+  MESH_OPTIMIZATION = "MeshOptimization",
   POINT_CLOUD_OPTIMIZATION = "PointCloudOptimization",
   VECTOR_OPTIMIZATION = "VectorOptimization",
   TILE_MAP_OPTIMIZATION = "TileMapOptimization",
@@ -190,6 +198,7 @@ export function getAppropriateService(jt: JobType): Service {
       JobType.EVAL_O3D,
       JobType.EVAL_S2D,
       JobType.EVAL_S3D,
+      JobType.TRAINING_O2D,
       JobType.TRAINING_S3D,
       JobType.TRAINING_CHANGE_DETECTION,
       JobType.CLEARANCE_CHECKER,
@@ -202,6 +211,7 @@ export function getAppropriateService(jt: JobType): Service {
     [
       JobType.POINT_CLOUD_CONVERSION,
       JobType.MESH_SAMPLING,
+      JobType.MESH_OPTIMIZATION,
       JobType.POINT_CLOUD_OPTIMIZATION,
       JobType.VECTOR_OPTIMIZATION,
       JobType.TILE_MAP_OPTIMIZATION,
@@ -223,50 +233,53 @@ export enum JobState {
   CANCELLED = "Cancelled",
 }
 
-export const JobCreateSchema = z.object({
-  name: z.string().min(3).optional().describe("Displayable job name."),
-  type: z.nativeEnum(JobType).describe("Type of job."),
-  specifications: z
-    .union([
-      CalibrationSpecificationsCreateSchema,
-      ChangeDetectionSpecificationsCreateSchema,
-      ClearanceCheckerSpecificationsCreateSchema,
-      ClearanceFootprintSpecificationsCreateSchema,
-      ConstraintsSpecificationsCreateSchema,
-      EvalO2DSpecificationsCreateSchema,
-      EvalO3DSpecificationsCreateSchema,
-      EvalS2DSpecificationsCreateSchema,
-      EvalS3DSpecificationsCreateSchema,
-      EvalSOrthoSpecificationsCreateSchema,
-      FillImagePropertiesSpecificationsCreateSchema,
-      GaussianSplatsSpecificationsCreateSchema,
-      ImportPCSpecificationsCreateSchema,
-      Objects2DSpecificationsCreateSchema,
-      ProductionSpecificationsCreateSchema,
-      ReconstructionSpecificationsCreateSchema,
-      Segmentation2DSpecificationsCreateSchema,
-      Segmentation3DSpecificationsCreateSchema,
-      SegmentationOrthophotoSpecificationsCreateSchema,
-      TilingSpecificationsCreateSchema,
-      TouchUpExportSpecificationsCreateSchema,
-      TouchUpImportSpecificationsCreateSchema,
-      WaterConstraintsSpecificationsCreateSchema,
-      TrainingS3DSpecificationsCreateSchema,
-      TrainingChangeDetectionSpecificationsCreateSchema,
-      PointCloudConversionSpecificationsCreateSchema,
-      MeshSamplingSpecificationsCreateSchema,
-      PCOptimizationSpecificationsCreateSchema,
-      VectorOptimizationSpecificationsCreateSchema,
-      TileMapOptimizationSpecificationsCreateSchema,
-      // ContextSceneTilerSpecificationsCreateSchema,
-    ])
-    .describe("Specifications aligned with the job type."),
-  iTwinId: z
-    .string()
-    .describe(
-      "iTwin ID, used by the service for finding input reality data and uploading output data.",
-    ),
-});
+function createJobVariant<T extends JobType, S extends z.ZodType>(type: T, specifications: S) {
+  return z.object({
+    name: z.string().min(3).optional().describe("Displayable job name."),
+    type: z.literal(type).describe("Type of job."),
+    specifications: specifications.describe("Specifications aligned with the job type."),
+    iTwinId: z
+      .string()
+      .describe(
+        "iTwin ID, used by the service for finding input reality data and uploading output data.",
+      ),
+  });
+}
+
+export const JobCreateSchema = z.discriminatedUnion("type", [
+  createJobVariant(JobType.CALIBRATION, CalibrationSpecificationsCreateSchema),
+  createJobVariant(JobType.CHANGE_DETECTION, ChangeDetectionSpecificationsCreateSchema),
+  createJobVariant(JobType.CLEARANCE_CHECKER, ClearanceCheckerSpecificationsCreateSchema),
+  createJobVariant(JobType.CLEARANCE_FOOTPRINT, ClearanceFootprintSpecificationsCreateSchema),
+  createJobVariant(JobType.CONSTRAINTS, ConstraintsSpecificationsCreateSchema),
+  createJobVariant(JobType.EVAL_O2D, EvalO2DSpecificationsCreateSchema),
+  createJobVariant(JobType.EVAL_O3D, EvalO3DSpecificationsCreateSchema),
+  createJobVariant(JobType.EVAL_S2D, EvalS2DSpecificationsCreateSchema),
+  createJobVariant(JobType.EVAL_S3D, EvalS3DSpecificationsCreateSchema),
+  createJobVariant(JobType.EVAL_SORTHO, EvalSOrthoSpecificationsCreateSchema),
+  createJobVariant(JobType.FILL_IMAGE_PROPERTIES, FillImagePropertiesSpecificationsCreateSchema),
+  createJobVariant(JobType.GAUSSIAN_SPLATS, GaussianSplatsSpecificationsCreateSchema),
+  createJobVariant(JobType.IMPORT_POINT_CLOUD, ImportPCSpecificationsCreateSchema),
+  createJobVariant(JobType.OBJECTS_2D, Objects2DSpecificationsCreateSchema),
+  createJobVariant(JobType.PRODUCTION, ProductionSpecificationsCreateSchema),
+  createJobVariant(JobType.RECONSTRUCTION, ReconstructionSpecificationsCreateSchema),
+  createJobVariant(JobType.SEGMENTATION_2D, Segmentation2DSpecificationsCreateSchema),
+  createJobVariant(JobType.SEGMENTATION_3D, Segmentation3DSpecificationsCreateSchema),
+  createJobVariant(JobType.SEGMENTATION_ORTHOPHOTO, SegmentationOrthophotoSpecificationsCreateSchema),
+  createJobVariant(JobType.TILING, TilingSpecificationsCreateSchema),
+  createJobVariant(JobType.TOUCH_UP_EXPORT, TouchUpExportSpecificationsCreateSchema),
+  createJobVariant(JobType.TOUCH_UP_IMPORT, TouchUpImportSpecificationsCreateSchema),
+  createJobVariant(JobType.WATER_CONSTRAINTS, WaterConstraintsSpecificationsCreateSchema),
+  createJobVariant(JobType.TRAINING_O2D, TrainingO2DSpecificationsCreateSchema),
+  createJobVariant(JobType.TRAINING_S3D, TrainingS3DSpecificationsCreateSchema),
+  createJobVariant(JobType.TRAINING_CHANGE_DETECTION, TrainingChangeDetectionSpecificationsCreateSchema),
+  createJobVariant(JobType.POINT_CLOUD_CONVERSION, PointCloudConversionSpecificationsCreateSchema),
+  createJobVariant(JobType.MESH_SAMPLING, MeshSamplingSpecificationsCreateSchema),
+  createJobVariant(JobType.MESH_OPTIMIZATION, MeshOptimizationSpecificationsCreateSchema),
+  createJobVariant(JobType.POINT_CLOUD_OPTIMIZATION, PCOptimizationSpecificationsCreateSchema),
+  createJobVariant(JobType.VECTOR_OPTIMIZATION, VectorOptimizationSpecificationsCreateSchema),
+  createJobVariant(JobType.TILE_MAP_OPTIMIZATION, TileMapOptimizationSpecificationsCreateSchema),
+]);
 export type JobCreate = z.infer<typeof JobCreateSchema>;
 
 export const ExecutionSchema = z.object({
@@ -407,6 +420,11 @@ export const JobSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     ...CommonFields,
+    type: z.literal("TrainingO2D"),
+    specifications: TrainingO2DSpecificationsSchema,
+  }),
+  z.object({
+    ...CommonFields,
     type: z.literal("TrainingS3D"),
     specifications: TrainingS3DSpecificationsSchema,
   }),
@@ -439,6 +457,11 @@ export const JobSchema = z.discriminatedUnion("type", [
     ...CommonFields,
     type: z.literal("MeshSampling"),
     specifications: MeshSamplingSpecificationsSchema,
+  }),
+  z.object({
+    ...CommonFields,
+    type: z.literal("MeshOptimization"),
+    specifications: MeshOptimizationSpecificationsSchema,
   }),
   z.object({
     ...CommonFields,
