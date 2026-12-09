@@ -241,6 +241,44 @@ class TestRealityDataHandler:
         assert r.get_response_status_code() == 200
 
     @responses.activate
+    def test_upload_data_reuses_and_closes_container_client(self, mock_container_client_default, tmp_path):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        mock_client_instance.upload_blob.side_effect = mock_blob
+
+        for i in range(3):
+            (tmp_path / f"file_{i}.txt").write_text(f"payload-{i}")
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        with open(f"{self.data_folder}/reality_data_get_200.json", 'r') as payload_data:
+            pl_author = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/writeaccess',
+                      json=payload, status=200)
+        responses.add(responses.PATCH,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}',
+                      json=pl_author, status=200)
+
+        self.rdh.set_progress_hook(None)
+        r = self.rdh.upload_data(rd_id, str(tmp_path))
+        assert not r.is_error()
+        assert r.get_response_status_code() == 200
+        assert mock_client_class.call_count == 1
+        assert mock_client_instance.upload_blob.call_count == 3
+        mock_client_instance.close.assert_called_once()
+
+        # Client is also closed when upload fails
+        mock_client_class.reset_mock()
+        mock_client_instance.reset_mock()
+        mock_client_instance.upload_blob.side_effect = mock_blob_except
+        r_fail = self.rdh.upload_data(rd_id, str(tmp_path))
+        assert r_fail.is_error()
+        assert r_fail.get_response_status_code() == 500
+        assert mock_client_class.call_count == 1
+        mock_client_instance.close.assert_called_once()
+
+    @responses.activate
     def test_upload_data_authoring_error_end(self, mock_container_client_default):
         mock_client_class, mock_client_instance = mock_container_client_default
         mock_client_instance.upload_blob.side_effect = mock_blob

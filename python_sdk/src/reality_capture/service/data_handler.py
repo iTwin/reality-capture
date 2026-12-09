@@ -94,80 +94,80 @@ class _DataHandler:
     @staticmethod
     def download_data(container_url: str, dst: str, src: str, progress_hook, proxies: Optional[dict] = None):
         sas_uri = container_url
-        client = ContainerClient.from_container_url(sas_uri, proxies=proxies)
-        blobs_tuple = [
-            (blob.name, blob.size)
-            for blob in client.list_blobs(name_starts_with=src or None)
-            if _DataHandler._matches_prefix(blob.name, src)
-        ]
-        nb_threads = _DataHandler._get_nb_threads(blobs_tuple)
+        with contextlib.closing(ContainerClient.from_container_url(sas_uri, proxies=proxies)) as client:
+            blobs_tuple = [
+                (blob.name, blob.size)
+                for blob in client.list_blobs(name_starts_with=src or None)
+                if _DataHandler._matches_prefix(blob.name, src)
+            ]
+            nb_threads = _DataHandler._get_nb_threads(blobs_tuple)
 
-        total_size = sum(n for _, n in blobs_tuple)
-        proceed = True
-        downloaded_values = {}
+            total_size = sum(n for _, n in blobs_tuple)
+            proceed = True
+            downloaded_values = {}
 
-        def _download_blob(blob_entry):
-            blob_name, blob_size, download_file_path = blob_entry
+            def _download_blob(blob_entry):
+                blob_name, blob_size, download_file_path = blob_entry
 
-            def _download_callback(current, _):
+                def _download_callback(current, _):
+                    nonlocal downloaded_values
+                    downloaded_values[blob_name] = current
+                    percentage = (sum(downloaded_values.values()) / total_size) * 100 if total_size > 0 else 100.0
+                    nonlocal proceed
+                    if progress_hook is not None:
+                        proceed = proceed and progress_hook(percentage)
+                    if not proceed:
+                        raise InterruptedError("Download interrupted by callback function")
+
+                downloader = client.download_blob(
+                    blob_name,
+                    connection_timeout=60,
+                    max_concurrency=16,
+                    retry_total=20,
+                    retry_connect=10,
+                    progress_hook=_download_callback,
+                )
+
+                os.makedirs(os.path.dirname(download_file_path), exist_ok=True)
+
+                try:
+                    with open(download_file_path, "wb") as file:
+                        downloader.readinto(file)
+                except Exception:
+                    with contextlib.suppress(OSError):
+                        os.remove(download_file_path)
+                    raise
                 nonlocal downloaded_values
-                downloaded_values[blob_name] = current
-                percentage = (sum(downloaded_values.values()) / total_size) * 100 if total_size > 0 else 100.0
-                nonlocal proceed
-                if progress_hook is not None:
-                    proceed = proceed and progress_hook(percentage)
-                if not proceed:
-                    raise InterruptedError("Download interrupted by callback function")
-
-            downloader = client.download_blob(
-                blob_name,
-                connection_timeout=60,
-                max_concurrency=16,
-                retry_total=20,
-                retry_connect=10,
-                progress_hook=_download_callback,
-            )
-
-            os.makedirs(os.path.dirname(download_file_path), exist_ok=True)
+                downloaded_values[blob_name] = blob_size
 
             try:
-                with open(download_file_path, "wb") as file:
-                    downloader.readinto(file)
-            except Exception:
-                with contextlib.suppress(OSError):
-                    os.remove(download_file_path)
-                raise
-            nonlocal downloaded_values
-            downloaded_values[blob_name] = blob_size
+                base_dir = os.path.realpath(dst)
+                checked_paths = set()
+                resolved_blobs = []
+                seen_destinations = set()
+                for blob_name, blob_size in blobs_tuple:
+                    rel_path = blob_name.removeprefix(src) if src != blob_name else posixpath.basename(src)
+                    download_file_path = _DataHandler._resolve_download_path(dst, rel_path, base_dir, checked_paths)
+                    dest_key = (
+                        download_file_path.casefold()
+                        if sys.platform in ("win32", "darwin")
+                        else download_file_path
+                    )
+                    if dest_key in seen_destinations:
+                        raise ValueError(f"Duplicate download destination path: {download_file_path}")
+                    seen_destinations.add(dest_key)
+                    resolved_blobs.append((blob_name, blob_size, download_file_path))
 
-        try:
-            base_dir = os.path.realpath(dst)
-            checked_paths = set()
-            resolved_blobs = []
-            seen_destinations = set()
-            for blob_name, blob_size in blobs_tuple:
-                rel_path = blob_name.removeprefix(src) if src != blob_name else posixpath.basename(src)
-                download_file_path = _DataHandler._resolve_download_path(dst, rel_path, base_dir, checked_paths)
-                dest_key = (
-                    download_file_path.casefold()
-                    if sys.platform in ("win32", "darwin")
-                    else download_file_path
-                )
-                if dest_key in seen_destinations:
-                    raise ValueError(f"Duplicate download destination path: {download_file_path}")
-                seen_destinations.add(dest_key)
-                resolved_blobs.append((blob_name, blob_size, download_file_path))
-
-            with ThreadPool(processes=nb_threads) as pool:
-                pool.map(_download_blob, resolved_blobs)
-        except InterruptedError as _:
-            de = DetailedErrorResponse(error={"code": "DownloadInterrupted",
-                                              "message": "Download was interrupted by user."})
-            return Response(499, de, None)
-        except Exception as e:
-            de = DetailedErrorResponse(error={"code": "DownloadFailure",
-                                              "message": f"Download failed: {e}."})
-            return Response(500, de, None)
+                with ThreadPool(processes=nb_threads) as pool:
+                    pool.map(_download_blob, resolved_blobs)
+            except InterruptedError as _:
+                de = DetailedErrorResponse(error={"code": "DownloadInterrupted",
+                                                  "message": "Download was interrupted by user."})
+                return Response(499, de, None)
+            except Exception as e:
+                de = DetailedErrorResponse(error={"code": "DownloadFailure",
+                                                  "message": f"Download failed: {e}."})
+                return Response(500, de, None)
         return Response(200, None, None)
 
     @staticmethod
@@ -175,6 +175,7 @@ class _DataHandler:
         validation_error = _DataHandler._validate_source_path(src)
         if validation_error is not None:
             return validation_error
+        is_dir = os.path.isdir(src)
         files = _DataHandler._get_files_and_sizes(src)
         nb_threads = _DataHandler._get_nb_threads(files)
         total_size = sum(size for _, size in files)
@@ -182,36 +183,36 @@ class _DataHandler:
         uploaded_values = {}
         sas_uri = container_url
 
-        def _upload_file(file_tuple):
-            def _upload_callback(current, _):
-                nonlocal uploaded_values
-                uploaded_values[file_tuple[0]] = current
-                percentage = (sum(uploaded_values.values()) / total_size) * 100 if total_size > 0 else 100.0
-                nonlocal proceed
-                if progress_hook is not None:
-                    proceed = proceed and progress_hook(percentage)
-                if not proceed:
-                    raise InterruptedError("Upload interrupted by callback function")
-
-            client = ContainerClient.from_container_url(sas_uri, proxies=proxies)
-            file_path = os.path.join(src, file_tuple[0]) if os.path.isdir(src) else src
-            with open(file_path, "rb") as data:
-                client.upload_blob(
-                    posixpath.join(reality_data_dst, file_tuple[0]),
-                    data,
-                    connection_timeout=60,
-                    max_concurrency=16,
-                    retry_total=20,
-                    retry_connect=10,
-                    progress_hook=_upload_callback,
-                    overwrite=True,
-                )
-            nonlocal uploaded_values
-            uploaded_values[file_tuple[0]] = file_tuple[1]
-
         try:
-            with ThreadPool(processes=nb_threads) as pool:
-                pool.map(_upload_file, files)
+            with contextlib.closing(ContainerClient.from_container_url(sas_uri, proxies=proxies)) as client:
+                def _upload_file(file_tuple):
+                    def _upload_callback(current, _):
+                        nonlocal uploaded_values
+                        uploaded_values[file_tuple[0]] = current
+                        percentage = (sum(uploaded_values.values()) / total_size) * 100 if total_size > 0 else 100.0
+                        nonlocal proceed
+                        if progress_hook is not None:
+                            proceed = proceed and progress_hook(percentage)
+                        if not proceed:
+                            raise InterruptedError("Upload interrupted by callback function")
+
+                    file_path = os.path.join(src, file_tuple[0]) if is_dir else src
+                    with open(file_path, "rb") as data:
+                        client.upload_blob(
+                            posixpath.join(reality_data_dst, file_tuple[0]),
+                            data,
+                            connection_timeout=60,
+                            max_concurrency=16,
+                            retry_total=20,
+                            retry_connect=10,
+                            progress_hook=_upload_callback,
+                            overwrite=True,
+                        )
+                    nonlocal uploaded_values
+                    uploaded_values[file_tuple[0]] = file_tuple[1]
+
+                with ThreadPool(processes=nb_threads) as pool:
+                    pool.map(_upload_file, files)
         except InterruptedError as _:
             de = DetailedErrorResponse(error={"code": "UploadInterrupted",
                                               "message": "Upload was interrupted by user."})
@@ -225,8 +226,8 @@ class _DataHandler:
     @staticmethod
     def list_data(container_url: str, proxies: Optional[dict] = None) -> Response[list[str]]:
         try:
-            client = ContainerClient.from_container_url(container_url, proxies=proxies)
-            blob_names = [name for name in client.list_blob_names()]
+            with contextlib.closing(ContainerClient.from_container_url(container_url, proxies=proxies)) as client:
+                blob_names = [name for name in client.list_blob_names()]
         except Exception as e:
             de = DetailedErrorResponse(error={"code": "ListFailure",
                                               "message": f"List failed: {e}."})
@@ -235,13 +236,13 @@ class _DataHandler:
 
     @staticmethod
     def delete_data(container_url: str, files_to_delete: list[str], proxies: Optional[dict] = None) -> Response[None]:
-        client = ContainerClient.from_container_url(container_url, proxies=proxies)
         failed = []
-        for file in files_to_delete:
-            try:
-                client.delete_blob(file)
-            except Exception as _:
-                failed.append(file)
+        with contextlib.closing(ContainerClient.from_container_url(container_url, proxies=proxies)) as client:
+            for file in files_to_delete:
+                try:
+                    client.delete_blob(file)
+                except Exception as _:
+                    failed.append(file)
         if not failed:
             return Response(204, None, None)
         detailed_error = DetailedError(code="DeletionFailed", message="Failed to delete one or multiple files",
