@@ -207,6 +207,93 @@ describe("BucketDataHandler uploads", function () {
     expect(seenBlockConcurrencies.every((c) => c === 8)).to.equal(true);
   });
 
+  it("aborts in-flight uploads via abortSignal when progress hook cancels", async function () {
+    for (let i = 0; i < 4; i++) {
+      fs.writeFileSync(path.join(tempRoot, `file-${i}.bin`), Buffer.alloc(10));
+    }
+
+    const authorizationClient = {
+      getAccessToken: sinon.stub().resolves("token"),
+    } as AuthorizationClient;
+    const handler = new BucketDataHandler(authorizationClient);
+    let hookCalls = 0;
+    handler.setProgressHook(() => {
+      hookCalls++;
+      return false;
+    });
+    sinon.stub(RealityCaptureService.prototype, "getBucket").resolves(
+      new Response(200, null, {
+        bucket: { iTwinId: "itwin-id" },
+        _links: {
+          containerUrl: { href: "https://example.test/container?sas=token" },
+        },
+      }),
+    );
+
+    const signals: AbortSignal[] = [];
+    let callIndex = 0;
+    sinon.stub(ContainerClient.prototype, "getBlockBlobClient").returns({
+      uploadFile: sinon.stub().callsFake(async (_filePath: string, opts: any) => {
+        const idx = callIndex++;
+        signals.push(opts.abortSignal);
+        if (idx === 0) {
+          opts?.onProgress?.({ loadedBytes: 5 });
+        } else {
+          await new Promise<void>((resolve, reject) => {
+            if (opts.abortSignal.aborted) {
+              reject(new Error("AbortError"));
+              return;
+            }
+            opts.abortSignal.addEventListener("abort", () => reject(new Error("AbortError")), { once: true });
+          });
+        }
+      }),
+    } as any);
+
+    const response = await handler.uploadData("itwin-id", tempRoot);
+
+    expect(response.status_code).to.equal(499);
+    expect(response.error!.error.code).to.equal("UploadInterrupted");
+    expect(hookCalls).to.equal(1);
+    expect(signals.length).to.be.greaterThan(0);
+    expect(signals.every((s) => s.aborted)).to.equal(true);
+  });
+
+  it("tracks running progress accurately across retry byte resets", async function () {
+    const dataFile = path.join(tempRoot, "retry.bin");
+    fs.writeFileSync(dataFile, Buffer.alloc(10));
+
+    const authorizationClient = {
+      getAccessToken: sinon.stub().resolves("token"),
+    } as AuthorizationClient;
+    const handler = new BucketDataHandler(authorizationClient);
+    const reported: number[] = [];
+    handler.setProgressHook((pct) => {
+      reported.push(pct);
+      return true;
+    });
+    sinon.stub(RealityCaptureService.prototype, "getBucket").resolves(
+      new Response(200, null, {
+        bucket: { iTwinId: "itwin-id" },
+        _links: {
+          containerUrl: { href: "https://example.test/container?sas=token" },
+        },
+      }),
+    );
+    sinon.stub(ContainerClient.prototype, "getBlockBlobClient").returns({
+      uploadFile: sinon.stub().callsFake(async (_filePath: string, opts: any) => {
+        opts?.onProgress?.({ loadedBytes: 6 });
+        opts?.onProgress?.({ loadedBytes: 2 }); // retry reset
+        opts?.onProgress?.({ loadedBytes: 10 });
+      }),
+    } as any);
+
+    const response = await handler.uploadData("itwin-id", dataFile);
+
+    expect(response.status_code).to.equal(200);
+    expect(reported).to.deep.equal([60, 20, 100]);
+  });
+
   it("returns 400 InvalidSourcePath when source path does not exist", async function () {
     const authorizationClient = {
       getAccessToken: sinon.stub().resolves("token"),
@@ -663,6 +750,55 @@ describe("BucketDataHandler downloads", function () {
     expect(response.status_code).to.equal(500);
     expect(response.error!.error.code).to.equal("DownloadFailure");
     expect(started).to.be.at.most(4);
+  });
+
+  it("aborts sibling in-flight downloads via abortSignal on cancellation or error", async function () {
+    const blobNames = ["a.txt", "b.txt", "c.txt"];
+    sinon.stub(ContainerClient.prototype, "listBlobsFlat").callsFake(() => {
+      async function* gen() {
+        for (const name of blobNames) {
+          yield { name, properties: { contentLength: 10 } } as any;
+        }
+      }
+      return gen() as any;
+    });
+
+    let hookCalls = 0;
+    handler.setProgressHook(() => {
+      hookCalls++;
+      return false;
+    });
+
+    const signals: AbortSignal[] = [];
+    let idx = 0;
+    sinon.stub(ContainerClient.prototype, "getBlobClient").callsFake(() => ({
+      downloadToFile: sinon.stub().callsFake(async (filePath: string, _offset: number, _count: undefined, opts: any) => {
+        const myIdx = idx++;
+        signals.push(opts.abortSignal);
+        fs.writeFileSync(filePath, "partial");
+        if (myIdx === 0) {
+          opts?.onProgress?.({ loadedBytes: 5 });
+        } else {
+          await new Promise<void>((resolve, reject) => {
+            if (opts.abortSignal.aborted) {
+              reject(new Error("AbortError"));
+              return;
+            }
+            opts.abortSignal.addEventListener("abort", () => reject(new Error("AbortError")), { once: true });
+          });
+        }
+      }),
+    }) as any);
+
+    const response = await handler.downloadData("itwin-id", tempRoot);
+
+    expect(response.status_code).to.equal(499);
+    expect(response.error!.error.code).to.equal("DownloadInterrupted");
+    expect(hookCalls).to.equal(1);
+    expect(signals.every((s) => s.aborted)).to.equal(true);
+    for (const name of blobNames) {
+      expect(fs.existsSync(path.join(tempRoot, name))).to.equal(false);
+    }
   });
 });
 
