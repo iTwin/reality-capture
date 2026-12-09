@@ -98,8 +98,7 @@
     "exclude": [
       "src/index.node.ts",
       "src/index.web.ts",
-      "src/tests/**/*.ts",
-      "src/service/data_handler.ts"
+      "src/tests/**/*.ts"
     ],
     "extension": [
       ".ts"

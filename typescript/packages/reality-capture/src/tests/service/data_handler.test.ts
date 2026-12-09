@@ -441,6 +441,22 @@ describe("RealityDataHandler uploads", function () {
     expect(response.error!.error.code).to.equal("InvalidSourcePath");
     expect(updateRealityData.callCount).to.equal(2);
   });
+
+  it("propagates authoring reset exception when upload succeeded", async function () {
+    updateRealityData.onFirstCall().resolves(new Response(200, null, {} as any));
+    updateRealityData.onSecondCall().rejects(new Error("token refresh failed"));
+
+    let caught: unknown;
+    try {
+      await handler.uploadData("rd-id", tempRoot);
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).to.be.instanceOf(Error);
+    expect((caught as Error).message).to.equal("token refresh failed");
+    expect(updateRealityData.callCount).to.equal(2);
+  });
 });
 
 describe("BucketDataHandler downloads", function () {
@@ -580,6 +596,16 @@ describe("BucketDataHandler downloads", function () {
 
     expect(response.status_code).to.equal(200);
     expect(fs.existsSync(path.join(tempRoot, "..hidden.txt"))).to.equal(true);
+  });
+
+  it("creates non-existent destination directories during download", async function () {
+    stubBlobs(["nested/file.txt"]);
+    const newDst = path.join(tempRoot, "not-created-yet", "sub");
+
+    const response = await handler.downloadData("itwin-id", newDst);
+
+    expect(response.status_code).to.equal(200);
+    expect(fs.existsSync(path.join(newDst, "nested", "file.txt"))).to.equal(true);
   });
 
   it("rejects downloads through an existing symlink or junction inside destination", async function () {
@@ -855,5 +881,186 @@ describe("DataHandler listData", function () {
     expect(response.status_code).to.equal(500);
     expect(response.error!.error.code).to.equal("ListFailure");
     expect(response.value).to.equal(null);
+  });
+
+  it("lists blobs successfully for BucketDataHandler and RealityDataHandler", async function () {
+    const authorizationClient = {
+      getAccessToken: sinon.stub().resolves("token"),
+    } as AuthorizationClient;
+    const bucketHandler = new BucketDataHandler(authorizationClient);
+    const rdHandler = new RealityDataHandler(authorizationClient);
+    sinon.stub(RealityCaptureService.prototype, "getBucket").resolves(
+      new Response(200, null, {
+        bucket: { iTwinId: "itwin-id" },
+        _links: { containerUrl: { href: "https://example.test/container?sas=token" } },
+      }),
+    );
+    sinon.stub(RealityCaptureService.prototype, "getRealityDataReadAccess").resolves(
+      new Response(200, null, {
+        _links: { containerUrl: { href: "https://example.test/container?sas=token" } },
+      }),
+    );
+    sinon.stub(ContainerClient.prototype, "listBlobsFlat").callsFake(() => {
+      async function* gen() {
+        yield { name: "a.txt" } as any;
+        yield { name: "dir/b.txt" } as any;
+      }
+      return gen() as any;
+    });
+
+    const bucketRes = await bucketHandler.listData("itwin-id");
+    expect(bucketRes.status_code).to.equal(200);
+    expect(bucketRes.value).to.deep.equal(["a.txt", "dir/b.txt"]);
+
+    const rdRes = await rdHandler.listData("rd-id");
+    expect(rdRes.status_code).to.equal(200);
+    expect(rdRes.value).to.deep.equal(["a.txt", "dir/b.txt"]);
+  });
+
+  it("propagates container access errors in listData", async function () {
+    const authorizationClient = {
+      getAccessToken: sinon.stub().resolves("token"),
+    } as AuthorizationClient;
+    const bucketHandler = new BucketDataHandler(authorizationClient);
+    const rdHandler = new RealityDataHandler(authorizationClient);
+    const denied = { error: { code: "Forbidden", message: "Denied" } };
+    sinon.stub(RealityCaptureService.prototype, "getBucket").resolves(new Response(403, denied, null));
+    sinon.stub(RealityCaptureService.prototype, "getRealityDataReadAccess").resolves(new Response(403, denied, null));
+
+    const bucketRes = await bucketHandler.listData("itwin-id");
+    expect(bucketRes.status_code).to.equal(403);
+
+    const rdRes = await rdHandler.listData("rd-id");
+    expect(rdRes.status_code).to.equal(403);
+  });
+});
+
+describe("DataHandler deleteData and access error propagation", function () {
+  let tempRoot: string;
+
+  beforeEach(function () {
+    tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "reality-capture-"));
+  });
+
+  afterEach(function () {
+    sinon.restore();
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  });
+
+  it("deletes blobs and returns 204 when all deletions succeed", async function () {
+    const authorizationClient = {
+      getAccessToken: sinon.stub().resolves("token"),
+    } as AuthorizationClient;
+    const bucketHandler = new BucketDataHandler(authorizationClient);
+    const rdHandler = new RealityDataHandler(authorizationClient);
+    sinon.stub(RealityCaptureService.prototype, "getBucket").resolves(
+      new Response(200, null, {
+        bucket: { iTwinId: "itwin-id" },
+        _links: { containerUrl: { href: "https://example.test/container?sas=token" } },
+      }),
+    );
+    sinon.stub(RealityCaptureService.prototype, "getRealityDataWriteAccess").resolves(
+      new Response(200, null, {
+        _links: { containerUrl: { href: "https://example.test/container?sas=token" } },
+      }),
+    );
+    const deleteBlob = sinon.stub(ContainerClient.prototype, "deleteBlob").resolves({} as any);
+
+    const bucketRes = await bucketHandler.deleteData("itwin-id", ["a.txt", "b.txt"]);
+    expect(bucketRes.status_code).to.equal(204);
+    expect(deleteBlob.callCount).to.equal(2);
+
+    const rdRes = await rdHandler.deleteData("rd-id", ["c.txt"]);
+    expect(rdRes.status_code).to.equal(204);
+    expect(deleteBlob.callCount).to.equal(3);
+  });
+
+  it("returns 400 DeletionFailed with failed targets when some deletions fail", async function () {
+    const authorizationClient = {
+      getAccessToken: sinon.stub().resolves("token"),
+    } as AuthorizationClient;
+    const handler = new BucketDataHandler(authorizationClient);
+    sinon.stub(RealityCaptureService.prototype, "getBucket").resolves(
+      new Response(200, null, {
+        bucket: { iTwinId: "itwin-id" },
+        _links: { containerUrl: { href: "https://example.test/container?sas=token" } },
+      }),
+    );
+    const deleteBlob = sinon.stub(ContainerClient.prototype, "deleteBlob");
+    deleteBlob.withArgs("ok.txt").resolves({} as any);
+    deleteBlob.withArgs("missing.txt").rejects(new Error("BlobNotFound"));
+
+    const res = await handler.deleteData("itwin-id", ["ok.txt", "missing.txt"]);
+
+    expect(res.status_code).to.equal(400);
+    expect(res.error!.error.code).to.equal("DeletionFailed");
+    expect(res.error!.error.details).to.have.lengthOf(1);
+    expect(res.error!.error.details![0].target).to.equal("missing.txt");
+  });
+
+  it("downloads via RealityDataHandler with progress hook and handles upload/access errors", async function () {
+    const authorizationClient = {
+      getAccessToken: sinon.stub().resolves("token"),
+    } as AuthorizationClient;
+    const rdHandler = new RealityDataHandler(authorizationClient);
+    const bucketHandler = new BucketDataHandler(authorizationClient);
+    const reported: number[] = [];
+    rdHandler.setProgressHook((pct) => {
+      reported.push(pct);
+      return true;
+    });
+
+    sinon.stub(RealityCaptureService.prototype, "getRealityDataReadAccess").resolves(
+      new Response(200, null, {
+        _links: { containerUrl: { href: "https://example.test/container?sas=token" } },
+      }),
+    );
+    sinon.stub(ContainerClient.prototype, "listBlobsFlat").callsFake(() => {
+      async function* gen() {
+        yield { name: "file.txt", properties: { contentLength: 4 } } as any;
+      }
+      return gen() as any;
+    });
+    sinon.stub(ContainerClient.prototype, "getBlobClient").returns({
+      downloadToFile: sinon.stub().callsFake(async (filePath: string, _offset: number, _count: undefined, opts: any) => {
+        fs.writeFileSync(filePath, "data");
+        opts?.onProgress?.({ loadedBytes: 4 });
+      }),
+    } as any);
+
+    const dlRes = await rdHandler.downloadData("rd-id", tempRoot);
+    expect(dlRes.status_code).to.equal(200);
+    expect(reported).to.deep.equal([100]);
+
+    // Upload failure returns 500 UploadFailure
+    const dataFile = path.join(tempRoot, "upload.bin");
+    fs.writeFileSync(dataFile, "hello");
+    const getBucket = sinon.stub(RealityCaptureService.prototype, "getBucket");
+    getBucket.onFirstCall().resolves(
+      new Response(200, null, {
+        bucket: { iTwinId: "itwin-id" },
+        _links: { containerUrl: { href: "https://example.test/container?sas=token" } },
+      }),
+    );
+    sinon.stub(ContainerClient.prototype, "getBlockBlobClient").returns({
+      uploadFile: sinon.stub().rejects(new Error("upload boom")),
+    } as any);
+
+    const upFail = await bucketHandler.uploadData("itwin-id", dataFile);
+    expect(upFail.status_code).to.equal(500);
+    expect(upFail.error!.error.code).to.equal("UploadFailure");
+
+    // Propagate access errors across BucketDataHandler & RealityDataHandler
+    const denied = { error: { code: "Forbidden", message: "Denied" } };
+    getBucket.resolves(new Response(403, denied, null));
+    sinon.stub(RealityCaptureService.prototype, "getRealityDataWriteAccess").resolves(new Response(403, denied, null));
+    (RealityCaptureService.prototype.getRealityDataReadAccess as sinon.SinonStub).resolves(new Response(403, denied, null));
+
+    expect((await bucketHandler.uploadData("itwin-id", dataFile)).status_code).to.equal(403);
+    expect((await bucketHandler.downloadData("itwin-id", tempRoot)).status_code).to.equal(403);
+    expect((await bucketHandler.deleteData("itwin-id", ["a.txt"])).status_code).to.equal(403);
+    expect((await rdHandler.uploadData("rd-id", dataFile)).status_code).to.equal(403);
+    expect((await rdHandler.downloadData("rd-id", tempRoot)).status_code).to.equal(403);
+    expect((await rdHandler.deleteData("rd-id", ["a.txt"])).status_code).to.equal(403);
   });
 });
