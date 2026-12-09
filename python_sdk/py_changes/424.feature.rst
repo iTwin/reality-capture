@@ -1,0 +1,1 @@
+Improve bucket and reality data upload/download with ``ContainerClient`` reuse, bounded fail-fast concurrency, thread-safe progress and cancellation, atomic downloads, server-side prefix filtering, and path traversal protection.
