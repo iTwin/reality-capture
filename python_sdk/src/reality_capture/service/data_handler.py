@@ -169,8 +169,6 @@ class _DataHandler:
                     nonlocal file_loaded, interrupted, reported_progress, transferred_bytes
                     with progress_lock:
                         if cancel_event.is_set():
-                            if interrupted:
-                                raise InterruptedError("Download interrupted by callback function")
                             raise RuntimeError("Download cancelled")
                         reported_progress = True
                         delta = current - file_loaded
@@ -185,11 +183,6 @@ class _DataHandler:
                             interrupted = True
                             cancel_event.set()
                             raise InterruptedError("Download interrupted by callback function")
-
-                if cancel_event.is_set():
-                    if interrupted:
-                        raise InterruptedError("Download interrupted by callback function")
-                    return
 
                 downloader = client.download_blob(
                     blob_name,
@@ -207,8 +200,6 @@ class _DataHandler:
                     with open(temp_path, "wb") as file:
                         downloader.readinto(file)
                     if cancel_event.is_set():
-                        if interrupted:
-                            raise InterruptedError("Download interrupted by callback function")
                         raise RuntimeError("Download cancelled")
                     if not reported_progress and total_size == 0 and progress_hook is not None:
                         with progress_lock:
@@ -243,12 +234,8 @@ class _DataHandler:
                     resolved_blobs.append((blob_name, blob_size, download_file_path))
 
                 _DataHandler._run_with_concurrency(resolved_blobs, nb_threads, _download_blob, cancel_event)
-            except InterruptedError as _:
-                de = DetailedErrorResponse(error={"code": "DownloadInterrupted",
-                                                  "message": "Download was interrupted by user."})
-                return Response(499, de, None)
             except Exception as e:
-                if interrupted:
+                if interrupted or isinstance(e, InterruptedError):
                     de = DetailedErrorResponse(error={"code": "DownloadInterrupted",
                                                       "message": "Download was interrupted by user."})
                     return Response(499, de, None)
@@ -285,8 +272,6 @@ class _DataHandler:
                         nonlocal file_loaded, interrupted, reported_progress, transferred_bytes
                         with progress_lock:
                             if cancel_event.is_set():
-                                if interrupted:
-                                    raise InterruptedError("Upload interrupted by callback function")
                                 raise RuntimeError("Upload cancelled")
                             reported_progress = True
                             delta = current - file_loaded
@@ -301,11 +286,6 @@ class _DataHandler:
                                 interrupted = True
                                 cancel_event.set()
                                 raise InterruptedError("Upload interrupted by callback function")
-
-                    if cancel_event.is_set():
-                        if interrupted:
-                            raise InterruptedError("Upload interrupted by callback function")
-                        return
 
                     file_path = os.path.join(src, file_name) if is_dir else src
                     with open(file_path, "rb") as data:
@@ -329,12 +309,8 @@ class _DataHandler:
                         transferred_bytes += file_size - file_loaded
 
                 _DataHandler._run_with_concurrency(files, nb_threads, _upload_file, cancel_event)
-        except InterruptedError as _:
-            de = DetailedErrorResponse(error={"code": "UploadInterrupted",
-                                              "message": "Upload was interrupted by user."})
-            return Response(499, de, None)
         except Exception as e:
-            if interrupted:
+            if interrupted or isinstance(e, InterruptedError):
                 de = DetailedErrorResponse(error={"code": "UploadInterrupted",
                                                   "message": "Upload was interrupted by user."})
                 return Response(499, de, None)

@@ -1343,4 +1343,73 @@ class TestDataHandlerConcurrency:
         assert r_cancel.get_response_status_code() == 499
         assert r_cancel.error.error.code == "UploadInterrupted"
 
+        # 0-byte download fallback (success and cancellation)
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob("empty.bin", 0)]
+        mock_stream = MagicMock()
+        mock_stream.readinto.side_effect = lambda f: f.write(b"")
+        mock_client_instance.download_blob.return_value = mock_stream
+
+        dl_dir = tmp_path / "dl_empty"
+        dl_dir.mkdir()
+        dl_reported = []
+        r_dl_ok = _DataHandler.download_data(
+            "https://example.invalid/container",
+            str(dl_dir),
+            "",
+            lambda p: dl_reported.append(p) or True,
+        )
+        assert not r_dl_ok.is_error()
+        assert dl_reported == [100.0]
+
+        dl_cancel_dir = tmp_path / "dl_empty_cancel"
+        dl_cancel_dir.mkdir()
+        r_dl_cancel = _DataHandler.download_data(
+            "https://example.invalid/container",
+            str(dl_cancel_dir),
+            "",
+            lambda _p: False,
+        )
+        assert r_dl_cancel.is_error()
+        assert r_dl_cancel.get_response_status_code() == 499
+        assert r_dl_cancel.error.error.code == "DownloadInterrupted"
+        assert os.listdir(dl_cancel_dir) == []
+
+    def test_download_cooperative_cancellation_stops_sibling_workers(self, mock_container_client_default, tmp_path):
+        _, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob(f"b_{i}.bin", 100) for i in range(4)]
+
+        hook_calls = 0
+        barrier = threading.Barrier(2, timeout=2.0)
+
+        def progress_hook(_pct):
+            nonlocal hook_calls
+            hook_calls += 1
+            return False
+
+        def download_side_effect(*args, **kwargs):
+            hook = kwargs["progress_hook"]
+            stream = MagicMock()
+
+            def readinto(f):
+                with contextlib.suppress(threading.BrokenBarrierError):
+                    barrier.wait()
+                f.write(b"partial")
+                hook(50, 100)
+                return 7
+
+            stream.readinto.side_effect = readinto
+            return stream
+
+        mock_client_instance.download_blob.side_effect = download_side_effect
+        r = _DataHandler.download_data("https://example.invalid/container", str(tmp_path), "", progress_hook)
+
+        assert r.is_error()
+        assert r.get_response_status_code() == 499
+        assert r.error.error.code == "DownloadInterrupted"
+        assert hook_calls == 1
+        assert os.listdir(tmp_path) == []
+
+
 
