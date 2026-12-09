@@ -190,13 +190,23 @@ class _DataHandler {
     return candidate;
   }
 
+  static _createContainerClient(containerUrl: string): ContainerClient {
+    return new ContainerClient(containerUrl, undefined, {
+      retryOptions: {
+        maxTries: 10,
+        retryDelayInMs: 1_000,
+        maxRetryDelayInMs: 30_000,
+      },
+    });
+  }
+
   static async downloadData(
     containerUrl: string,
     dst: string,
     src: string,
     progressHook: ProgressHook,
   ): Promise<Response<null>> {
-    const client = new ContainerClient(containerUrl);
+    const client = _DataHandler._createContainerClient(containerUrl);
     const blobs: Array<[string, number]> = [];
     const listOptions = src ? { prefix: src } : undefined;
     for await (const blob of client.listBlobsFlat(listOptions)) {
@@ -227,6 +237,7 @@ class _DataHandler {
       try {
         await blobClient.downloadToFile(filePath, 0, undefined, {
           abortSignal: abortController.signal,
+          maxRetryRequests: 10,
           onProgress: (ev) => {
             reportedProgress = true;
             const delta = ev.loadedBytes - fileLoaded;
@@ -321,7 +332,7 @@ class _DataHandler {
     let transferredBytes = 0;
     let interrupted = false;
     const abortController = new AbortController();
-    const client = new ContainerClient(containerUrl);
+    const client = _DataHandler._createContainerClient(containerUrl);
 
     const reportProgress = (percent: number) => {
       if (progressHook && !interrupted) {
@@ -394,7 +405,7 @@ class _DataHandler {
 
   static async listData(containerUrl: string): Promise<Response<string[]>> {
     try {
-      const client = new ContainerClient(containerUrl);
+      const client = _DataHandler._createContainerClient(containerUrl);
       const blobNames: string[] = [];
       for await (const blob of client.listBlobsFlat()) {
         blobNames.push(blob.name);
@@ -415,7 +426,7 @@ class _DataHandler {
     containerUrl: string,
     filesToDelete: string[],
   ): Promise<Response<null>> {
-    const client = new ContainerClient(containerUrl);
+    const client = _DataHandler._createContainerClient(containerUrl);
     const failed: string[] = [];
     for (const file of filesToDelete) {
       try {

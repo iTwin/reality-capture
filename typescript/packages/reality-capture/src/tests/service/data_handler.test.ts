@@ -479,6 +479,7 @@ describe("BucketDataHandler downloads", function () {
     });
     const getBlobClient = sinon.stub(ContainerClient.prototype, "getBlobClient").callsFake((blobName: string) => ({
       downloadToFile: sinon.stub().callsFake(async (filePath: string, _offset: number, _count: undefined, opts: any) => {
+        expect(opts?.maxRetryRequests).to.equal(10);
         const content = `data:${blobName}`;
         fs.writeFileSync(filePath, content);
         opts?.onProgress?.({ loadedBytes: 4 });
