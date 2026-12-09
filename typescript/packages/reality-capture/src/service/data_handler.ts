@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { ContainerClient } from "@azure/storage-blob";
@@ -216,12 +217,14 @@ class _DataHandler {
     let interrupted = false;
     const abortController = new AbortController();
 
-    const reportProgress = (percent: number) => {
+    const reportProgress = (percent: number, throwOnCancel = true) => {
       if (progressHook && !interrupted) {
         if (!progressHook(percent)) {
           interrupted = true;
           abortController.abort();
-          throw new Error("Download interrupted by callback function");
+          if (throwOnCancel) {
+            throw new Error("Download interrupted by callback function");
+          }
         }
       }
     };
@@ -232,8 +235,9 @@ class _DataHandler {
       let reportedProgress = false;
       let fileLoaded = 0;
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      const tempPath = `${filePath}.${crypto.randomUUID()}.tmp`;
       try {
-        await blobClient.downloadToFile(filePath, 0, undefined, {
+        await blobClient.downloadToFile(tempPath, 0, undefined, {
           abortSignal: abortController.signal,
           maxRetryRequests: 10,
           onProgress: (ev) => {
@@ -245,18 +249,22 @@ class _DataHandler {
               totalSize > 0
                 ? Math.min(100, Math.max(0, (transferredBytes / totalSize) * 100))
                 : 100;
-            reportProgress(percent);
+            reportProgress(percent, false);
           },
         });
         if (interrupted) {
           throw new Error("Download interrupted by callback function");
         }
+        if (abortController.signal.aborted) {
+          throw new Error("Download aborted");
+        }
         if (!reportedProgress && totalSize === 0) {
           reportProgress(100);
         }
+        fs.renameSync(tempPath, filePath);
       } catch (err) {
         try {
-          fs.rmSync(filePath, { force: true });
+          fs.rmSync(tempPath, { force: true });
         } catch {
           // Ignore cleanup errors to preserve the primary download error
         }
@@ -332,12 +340,14 @@ class _DataHandler {
     const abortController = new AbortController();
     const client = _DataHandler._createContainerClient(containerUrl);
 
-    const reportProgress = (percent: number) => {
+    const reportProgress = (percent: number, throwOnCancel = true) => {
       if (progressHook && !interrupted) {
         if (!progressHook(percent)) {
           interrupted = true;
           abortController.abort();
-          throw new Error("Upload interrupted by callback function");
+          if (throwOnCancel) {
+            throw new Error("Upload interrupted by callback function");
+          }
         }
       }
     };
@@ -362,7 +372,7 @@ class _DataHandler {
             totalSize > 0
               ? Math.min(100, Math.max(0, (transferredBytes / totalSize) * 100))
               : 100;
-          reportProgress(percent);
+          reportProgress(percent, false);
         },
         blobHTTPHeaders: { blobContentType: "application/octet-stream" },
       });

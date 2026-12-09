@@ -693,9 +693,36 @@ describe("BucketDataHandler downloads", function () {
     expect(response.status_code).to.equal(500);
     expect(response.error!.error.code).to.equal("DownloadFailure");
     expect(fs.existsSync(path.join(tempRoot, "partial.bin"))).to.equal(false);
+    expect(fs.readdirSync(tempRoot)).to.deep.equal([]);
   });
 
-  it("removes partial file when download is interrupted by progress hook", async function () {
+  it("preserves existing destination file when downloadToFile fails", async function () {
+    const existingPath = path.join(tempRoot, "existing.bin");
+    fs.writeFileSync(existingPath, "original-content");
+
+    sinon.stub(ContainerClient.prototype, "listBlobsFlat").callsFake(() => {
+      async function* gen() {
+        yield { name: "existing.bin", properties: { contentLength: 100 } } as any;
+      }
+      return gen() as any;
+    });
+    sinon.stub(ContainerClient.prototype, "getBlobClient").returns({
+      downloadToFile: sinon.stub().callsFake(async (filePath: string) => {
+        expect(filePath).to.not.equal(existingPath);
+        fs.writeFileSync(filePath, "partial-data");
+        throw new Error("403 Forbidden");
+      }),
+    } as any);
+
+    const response = await handler.downloadData("itwin-id", tempRoot);
+
+    expect(response.status_code).to.equal(500);
+    expect(response.error!.error.code).to.equal("DownloadFailure");
+    expect(fs.readFileSync(existingPath, "utf8")).to.equal("original-content");
+    expect(fs.readdirSync(tempRoot)).to.deep.equal(["existing.bin"]);
+  });
+
+  it("removes partial file when download is interrupted by progress hook without throwing in onProgress", async function () {
     handler.setProgressHook(() => false);
     sinon.stub(ContainerClient.prototype, "listBlobsFlat").callsFake(() => {
       async function* gen() {
@@ -706,7 +733,8 @@ describe("BucketDataHandler downloads", function () {
     sinon.stub(ContainerClient.prototype, "getBlobClient").returns({
       downloadToFile: sinon.stub().callsFake(async (filePath: string, _offset: number, _count: undefined, opts: any) => {
         fs.writeFileSync(filePath, "partial-data");
-        opts?.onProgress?.({ loadedBytes: 50 });
+        expect(() => opts?.onProgress?.({ loadedBytes: 50 })).to.not.throw();
+        expect(opts.abortSignal.aborted).to.equal(true);
       }),
     } as any);
 
@@ -715,6 +743,28 @@ describe("BucketDataHandler downloads", function () {
     expect(response.status_code).to.equal(499);
     expect(response.error!.error.code).to.equal("DownloadInterrupted");
     expect(fs.existsSync(path.join(tempRoot, "interrupted.bin"))).to.equal(false);
+    expect(fs.readdirSync(tempRoot)).to.deep.equal([]);
+  });
+
+  it("returns 499 when 0-byte download fallback is interrupted by progress hook", async function () {
+    handler.setProgressHook(() => false);
+    sinon.stub(ContainerClient.prototype, "listBlobsFlat").callsFake(() => {
+      async function* gen() {
+        yield { name: "empty.bin", properties: { contentLength: 0 } } as any;
+      }
+      return gen() as any;
+    });
+    sinon.stub(ContainerClient.prototype, "getBlobClient").returns({
+      downloadToFile: sinon.stub().callsFake(async (filePath: string) => {
+        fs.writeFileSync(filePath, "");
+      }),
+    } as any);
+
+    const response = await handler.downloadData("itwin-id", tempRoot);
+
+    expect(response.status_code).to.equal(499);
+    expect(response.error!.error.code).to.equal("DownloadInterrupted");
+    expect(fs.readdirSync(tempRoot)).to.deep.equal([]);
   });
 
   it("downloads multiple blobs concurrently with bounded concurrency", async function () {
