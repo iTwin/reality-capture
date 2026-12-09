@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import threading
@@ -1215,4 +1216,131 @@ class TestDataHandlerConcurrency:
         assert r.error.error.code == "DownloadFailure"
         assert all(c == 8 for c in seen_concurrency)
         assert started < 20
+
+    def test_progress_tracking_handles_retry_byte_resets(self, mock_container_client_default, tmp_path):
+        _, mock_client_instance = mock_container_client_default
+        data_file = tmp_path / "retry.bin"
+        data_file.write_bytes(b"x" * 100)
+
+        upload_percentages = []
+
+        def upload_with_retry(*args, **kwargs):
+            hook = kwargs["progress_hook"]
+            hook(50, 100)
+            hook(20, 100)  # simulated retry reset
+            hook(100, 100)
+
+        mock_client_instance.upload_blob.side_effect = upload_with_retry
+        r_up = _DataHandler.upload_data(
+            "https://example.invalid/container",
+            str(data_file),
+            "",
+            lambda p: upload_percentages.append(p) or True,
+        )
+        assert not r_up.is_error()
+        assert upload_percentages == [50.0, 20.0, 100.0]
+
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob("retry.bin", 100)]
+        download_percentages = []
+
+        def download_with_retry(*args, **kwargs):
+            hook = kwargs["progress_hook"]
+            stream = MagicMock()
+
+            def readinto(f):
+                hook(60, 100)
+                hook(10, 100)  # simulated retry reset
+                hook(100, 100)
+                return f.write(b"x" * 100)
+
+            stream.readinto.side_effect = readinto
+            return stream
+
+        mock_client_instance.download_blob.side_effect = download_with_retry
+        dst_dir = tmp_path / "dl"
+        dst_dir.mkdir()
+        r_dl = _DataHandler.download_data(
+            "https://example.invalid/container",
+            str(dst_dir),
+            "",
+            lambda p: download_percentages.append(p) or True,
+        )
+        assert not r_dl.is_error()
+        assert download_percentages == [60.0, 10.0, 100.0]
+
+    def test_cooperative_cancellation_stops_sibling_workers(self, mock_container_client_default, tmp_path):
+        _, mock_client_instance = mock_container_client_default
+        for i in range(4):
+            (tmp_path / f"f_{i}.bin").write_bytes(b"a" * 100)
+
+        hook_calls = 0
+        barrier = threading.Barrier(2, timeout=2.0)
+
+        def progress_hook(_pct):
+            nonlocal hook_calls
+            hook_calls += 1
+            return False
+
+        def upload_side_effect(*args, **kwargs):
+            hook = kwargs["progress_hook"]
+            with contextlib.suppress(threading.BrokenBarrierError):
+                barrier.wait()
+            hook(50, 100)
+            hook(100, 100)
+
+        mock_client_instance.upload_blob.side_effect = upload_side_effect
+        r = _DataHandler.upload_data("https://example.invalid/container", str(tmp_path), "", progress_hook)
+
+        assert r.is_error()
+        assert r.get_response_status_code() == 499
+        assert r.error.error.code == "UploadInterrupted"
+        # Once progress_hook returns False, sibling workers observe cancel_event without calling progress_hook again
+        assert hook_calls == 1
+
+    def test_download_preserves_existing_file_on_failure_and_leaves_no_tmp(self, mock_container_client_default, tmp_path):
+        _, mock_client_instance = mock_container_client_default
+        existing_file = tmp_path / "existing.bin"
+        existing_file.write_bytes(b"original-content")
+
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob("existing.bin", 100)]
+        mock_stream = MagicMock()
+        mock_stream.readinto.side_effect = mock_readinto_partial_except
+        mock_client_instance.download_blob.return_value = mock_stream
+
+        r = _DataHandler.download_data("https://example.invalid/container", str(tmp_path), "", None)
+
+        assert r.is_error()
+        assert r.get_response_status_code() == 500
+        assert r.error.error.code == "DownloadFailure"
+        assert existing_file.read_bytes() == b"original-content"
+        assert os.listdir(tmp_path) == ["existing.bin"]
+
+    def test_zero_byte_fallback_reports_100_and_supports_cancellation(self, mock_container_client_default, tmp_path):
+        _, mock_client_instance = mock_container_client_default
+        empty_file = tmp_path / "empty.bin"
+        empty_file.write_bytes(b"")
+
+        mock_client_instance.upload_blob.side_effect = lambda *args, **kwargs: None
+        reported = []
+        r_ok = _DataHandler.upload_data(
+            "https://example.invalid/container",
+            str(empty_file),
+            "",
+            lambda p: reported.append(p) or True,
+        )
+        assert not r_ok.is_error()
+        assert reported == [100.0]
+
+        r_cancel = _DataHandler.upload_data(
+            "https://example.invalid/container",
+            str(empty_file),
+            "",
+            lambda _p: False,
+        )
+        assert r_cancel.is_error()
+        assert r_cancel.get_response_status_code() == 499
+        assert r_cancel.error.error.code == "UploadInterrupted"
+
 
