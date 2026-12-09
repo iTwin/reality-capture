@@ -84,6 +84,24 @@ class TestRealityDataHandler:
         assert r.value == ['file1.txt', 'file2.txt']
 
     @responses.activate
+    def test_list_data_exception(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        mock_client_instance.list_blob_names.side_effect = mock_blob_except
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/readaccess',
+                      json=payload, status=200)
+
+        r = self.rdh.list_data(rd_id)
+        assert r.is_error()
+        assert r.get_response_status_code() == 500
+        assert r.error.error.code == "ListFailure"
+        assert r.value is None
+
+    @responses.activate
     def test_list_data_uses_proxy(self, mock_container_client_default):
         mock_client_class, mock_client_instance = mock_container_client_default
         mock_client_instance.list_blob_names.return_value = []
@@ -101,6 +119,28 @@ class TestRealityDataHandler:
         assert mock_client_class.call_args.kwargs["proxies"] == {
             "https": "http://user:password@proxy.example.com:8080"
         }
+
+    @responses.activate
+    def test_upload_data_missing_source_path(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        with open(f"{self.data_folder}/reality_data_get_200.json", 'r') as payload_data:
+            pl_author = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/writeaccess',
+                      json=payload, status=200)
+        responses.add(responses.PATCH,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}',
+                      json=pl_author, status=200)
+
+        missing_path = os.path.join(self.data_folder, "does_not_exist_12345")
+        r = self.rdh.upload_data(rd_id, missing_path)
+        assert r.is_error()
+        assert r.get_response_status_code() == 400
+        assert r.error.error.code == "InvalidSourcePath"
+        assert not mock_client_instance.upload_blob.called
 
     @responses.activate
     def test_upload_data_link_error(self):
@@ -228,6 +268,103 @@ class TestRealityDataHandler:
         assert r.get_response_status_code() == 422
 
     @responses.activate
+    def test_upload_data_preserves_upload_error_when_authoring_reset_fails(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        mock_client_instance.upload_blob.side_effect = mock_blob_except
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        with open(f"{self.data_folder}/reality_data_get_200.json", 'r') as payload_data:
+            pl_author = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/writeaccess',
+                      json=payload, status=200)
+        responses.add(responses.PATCH,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}',
+                      json=pl_author, status=200)
+        responses.add(responses.PATCH,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}',
+                      json={"error": {"code": "InvalidRequest", "message": "Invalid request."}},
+                      status=422)
+
+        r = self.rdh.upload_data(rd_id, f"{self.data_folder}/reality_data_read_access_200.json")
+        assert r.is_error()
+        assert r.get_response_status_code() == 500
+        assert r.error.error.code == "UploadFailure"
+
+    @responses.activate
+    def test_upload_data_resets_authoring_on_unexpected_exception(self):
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        with open(f"{self.data_folder}/reality_data_get_200.json", 'r') as payload_data:
+            pl_author = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/writeaccess',
+                      json=payload, status=200)
+        responses.add(responses.PATCH,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}',
+                      json=pl_author, status=200)
+
+        with patch("reality_capture.service.data_handler._DataHandler.upload_data", side_effect=RuntimeError("boom")):
+            with pytest.raises(RuntimeError, match="boom"):
+                self.rdh.upload_data(rd_id, f"{self.data_folder}/reality_data_read_access_200.json")
+
+        patch_calls = [c for c in responses.calls if c.request.method == "PATCH"]
+        assert len(patch_calls) == 2
+        assert json.loads(patch_calls[0].request.body) == {"authoring": True}
+        assert json.loads(patch_calls[1].request.body) == {"authoring": False}
+
+    @responses.activate
+    def test_upload_data_preserves_failure_when_authoring_reset_raises(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        mock_client_instance.upload_blob.side_effect = mock_blob_except
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        with open(f"{self.data_folder}/reality_data_get_200.json", 'r') as payload_data:
+            pl_author = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/writeaccess',
+                      json=payload, status=200)
+        responses.add(responses.PATCH,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}',
+                      json=pl_author, status=200)
+        responses.add(responses.PATCH,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}',
+                      body=RuntimeError("token refresh failed"))
+
+        r = self.rdh.upload_data(rd_id, f"{self.data_folder}/reality_data_read_access_200.json")
+        assert r.is_error()
+        assert r.get_response_status_code() == 500
+        assert r.error.error.code == "UploadFailure"
+
+    @responses.activate
+    def test_upload_data_propagates_authoring_reset_exception_when_upload_ok(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        mock_client_instance.upload_blob.side_effect = mock_blob
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        with open(f"{self.data_folder}/reality_data_get_200.json", 'r') as payload_data:
+            pl_author = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/writeaccess',
+                      json=payload, status=200)
+        responses.add(responses.PATCH,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}',
+                      json=pl_author, status=200)
+        responses.add(responses.PATCH,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}',
+                      body=RuntimeError("token refresh failed"))
+
+        with pytest.raises(RuntimeError, match="token refresh failed"):
+            self.rdh.upload_data(rd_id, f"{self.data_folder}/reality_data_read_access_200.json")
+
+    @responses.activate
     def test_download_data_link_error(self):
         rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
         responses.add(responses.GET,
@@ -304,6 +441,278 @@ class TestRealityDataHandler:
             assert r.get_response_status_code() == 200
             with open(os.path.join(tmp_dir, "a.txt"), "rb") as f:
                 assert f.read() == b"mocked file content"
+
+    @responses.activate
+    def test_download_data_prefix_filtering_and_boundary(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [
+            MyBlob("dir/a.txt", 10),
+            MyBlob("dir/sub/b.txt", 10),
+            MyBlob("dir/sub/b2.txt", 10),
+            MyBlob("dir2/c.txt", 10),
+        ]
+        mock_stream = MagicMock()
+        mock_stream.readinto.side_effect = mock_readinto_ok
+        mock_client_instance.download_blob.return_value = mock_stream
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/readaccess',
+                      json=payload, status=200)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            os.makedirs(os.path.join(tmp_dir, "sub"))
+            r = self.rdh.download_data(rd_id, tmp_dir, "dir")
+            assert not r.is_error()
+            mock_client_instance.list_blobs.assert_called_once_with(name_starts_with="dir")
+            assert os.path.exists(os.path.join(tmp_dir, "a.txt"))
+            assert os.path.exists(os.path.join(tmp_dir, "sub", "b.txt"))
+            assert os.path.exists(os.path.join(tmp_dir, "sub", "b2.txt"))
+            assert not os.path.exists(os.path.join(tmp_dir, "c.txt"))
+            assert not os.path.exists(os.path.join(tmp_dir, "2", "c.txt"))
+
+    @responses.activate
+    def test_download_data_exact_file_and_trailing_slash_prefix(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_stream = MagicMock()
+        mock_stream.readinto.side_effect = mock_readinto_ok
+        mock_client_instance.download_blob.return_value = mock_stream
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/readaccess',
+                      json=payload, status=200)
+
+        # Exact single file should not match sibling with same prefix
+        mock_client_instance.list_blobs.return_value = [
+            MyBlob("dir/file.txt", 10),
+            MyBlob("dir/file.txt.bak", 10),
+        ]
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            r = self.rdh.download_data(rd_id, tmp_dir, "dir/file.txt")
+            assert not r.is_error()
+            mock_client_instance.list_blobs.assert_called_with(name_starts_with="dir/file.txt")
+            assert os.path.exists(os.path.join(tmp_dir, "file.txt"))
+            assert not os.path.exists(os.path.join(tmp_dir, ".bak"))
+
+        # Trailing slash should only match blobs inside the folder
+        mock_client_instance.list_blobs.return_value = [
+            MyBlob("dir", 10),
+            MyBlob("dir/a.txt", 10),
+            MyBlob("dir2/b.txt", 10),
+        ]
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            r = self.rdh.download_data(rd_id, tmp_dir, "dir/")
+            assert not r.is_error()
+            mock_client_instance.list_blobs.assert_called_with(name_starts_with="dir/")
+            assert os.path.exists(os.path.join(tmp_dir, "a.txt"))
+            assert not os.path.exists(os.path.join(tmp_dir, "dir"))
+            assert not os.path.exists(os.path.join(tmp_dir, "b.txt"))
+
+    @responses.activate
+    def test_download_data_rejects_path_traversal(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/readaccess',
+                      json=payload, status=200)
+
+        for malicious_name in ["../escape.txt", "sub/../../escape.txt", "..\\escape.txt"]:
+            mock_client_instance.list_blobs.return_value = [MyBlob(malicious_name, 10)]
+            mock_client_instance.download_blob.reset_mock()
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                dst = os.path.join(tmp_dir, "nested")
+                os.makedirs(dst)
+                r = self.rdh.download_data(rd_id, dst)
+                assert r.is_error()
+                assert r.get_response_status_code() == 500
+                assert r.error.error.code == "DownloadFailure"
+                assert not mock_client_instance.download_blob.called
+                assert not os.path.exists(os.path.join(tmp_dir, "escape.txt"))
+
+    @responses.activate
+    def test_download_data_allows_double_dot_filename(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob("..hidden.txt", 10)]
+        mock_stream = MagicMock()
+        mock_stream.readinto.side_effect = mock_readinto_ok
+        mock_client_instance.download_blob.return_value = mock_stream
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/readaccess',
+                      json=payload, status=200)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            r = self.rdh.download_data(rd_id, tmp_dir)
+            assert not r.is_error()
+            assert os.path.exists(os.path.join(tmp_dir, "..hidden.txt"))
+
+    @responses.activate
+    def test_download_data_rejects_in_destination_symlink(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/readaccess',
+                      json=payload, status=200)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            real_dir = os.path.join(tmp_dir, "real")
+            os.makedirs(real_dir)
+            target_file = os.path.join(real_dir, "target.txt")
+            with open(target_file, "w") as f:
+                f.write("original")
+
+            link_dir = os.path.join(tmp_dir, "alias_dir")
+            try:
+                os.symlink(real_dir, link_dir, target_is_directory=True)
+            except OSError:
+                import _winapi
+                _winapi.CreateJunction(real_dir, link_dir)
+
+            mock_client_instance.list_blobs.return_value = [MyBlob("alias_dir/target.txt", 10)]
+            r = self.rdh.download_data(rd_id, tmp_dir)
+            assert r.is_error()
+            assert r.get_response_status_code() == 500
+            assert r.error.error.code == "DownloadFailure"
+            assert not mock_client_instance.download_blob.called
+            with open(target_file, "r") as f:
+                assert f.read() == "original"
+
+            # Also test leaf file symlink pointing inside dst when supported
+            alias_file = os.path.join(tmp_dir, "alias.txt")
+            try:
+                os.symlink(target_file, alias_file)
+            except OSError:
+                return
+            mock_client_instance.list_blobs.return_value = [MyBlob("alias.txt", 10)]
+            r2 = self.rdh.download_data(rd_id, tmp_dir)
+            assert r2.is_error()
+            assert r2.get_response_status_code() == 500
+            assert r2.error.error.code == "DownloadFailure"
+            assert not mock_client_instance.download_blob.called
+            with open(target_file, "r") as f:
+                assert f.read() == "original"
+
+    @responses.activate
+    def test_download_data_rejects_normalized_destination_collision(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob("a\\b.txt", 4), MyBlob("a/b.txt", 4)]
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/readaccess',
+                      json=payload, status=200)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            r = self.rdh.download_data(rd_id, tmp_dir)
+            assert r.is_error()
+            assert r.get_response_status_code() == 500
+            assert r.error.error.code == "DownloadFailure"
+            assert not mock_client_instance.download_blob.called
+
+    @responses.activate
+    def test_download_data_rejects_case_collision_on_darwin(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob("File.txt", 4), MyBlob("file.txt", 4)]
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/readaccess',
+                      json=payload, status=200)
+
+        with tempfile.TemporaryDirectory() as tmp_dir, patch("reality_capture.service.data_handler.sys.platform", "darwin"):
+            r = self.rdh.download_data(rd_id, tmp_dir)
+            assert r.is_error()
+            assert r.get_response_status_code() == 500
+            assert r.error.error.code == "DownloadFailure"
+            assert not mock_client_instance.download_blob.called
+
+    @responses.activate
+    def test_upload_zero_byte_file_with_progress_hook(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+
+        def mock_zero_upload(*args, **kwargs):
+            if "progress_hook" in kwargs and kwargs["progress_hook"] is not None:
+                kwargs["progress_hook"](0, 0)
+
+        mock_client_instance.upload_blob.side_effect = mock_zero_upload
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        with open(f"{self.data_folder}/reality_data_get_200.json", 'r') as payload_data:
+            pl_author = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/writeaccess',
+                      json=payload, status=200)
+        responses.add(responses.PATCH,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}',
+                      json=pl_author, status=200)
+
+        reported = []
+        self.rdh.set_progress_hook(lambda pct: (reported.append(pct), True)[1])
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            empty_file = os.path.join(tmp_dir, "empty.txt")
+            open(empty_file, "wb").close()
+            r = self.rdh.upload_data(rd_id, empty_file)
+        assert not r.is_error()
+        assert r.get_response_status_code() == 200
+        assert reported == [100.0]
+
+    @responses.activate
+    def test_download_zero_byte_blob_with_progress_hook(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob("empty.txt", 0)]
+
+        def mock_zero_download(*args, **kwargs):
+            if "progress_hook" in kwargs and kwargs["progress_hook"] is not None:
+                kwargs["progress_hook"](0, 0)
+            mock_stream = MagicMock()
+            mock_stream.readinto.return_value = 0
+            return mock_stream
+
+        mock_client_instance.download_blob.side_effect = mock_zero_download
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/readaccess',
+                      json=payload, status=200)
+
+        reported = []
+        self.rdh.set_progress_hook(lambda pct: (reported.append(pct), True)[1])
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            r = self.rdh.download_data(rd_id, tmp_dir)
+            assert not r.is_error()
+            assert r.get_response_status_code() == 200
+            assert os.path.exists(os.path.join(tmp_dir, "empty.txt"))
+        assert reported == [100.0]
 
     @responses.activate
     def test_download_data_partial_file_removed(self, mock_container_client_default):
@@ -418,6 +827,24 @@ class TestBucketDataHandler:
         assert r.value == ['file1.txt', 'file2.txt']
 
     @responses.activate
+    def test_list_bucket_exception(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        mock_client_instance.list_blob_names.side_effect = mock_blob_except
+
+        itwin_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/bucket_get_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-modeling/itwins/{itwin_id}/bucket',
+                      json=payload, status=200)
+
+        r = self.bdh.list_data(itwin_id)
+        assert r.is_error()
+        assert r.get_response_status_code() == 500
+        assert r.error.error.code == "ListFailure"
+        assert r.value is None
+
+    @responses.activate
     def test_upload_bucket_uses_proxy(self, mock_container_client_default):
         mock_client_class, mock_client_instance = mock_container_client_default
         mock_client_instance.upload_blob.side_effect = mock_blob
@@ -439,6 +866,23 @@ class TestBucketDataHandler:
         self.bdh.unset_proxy()
         self.bdh.list_data(itwin_id)
         assert mock_client_class.call_args.kwargs["proxies"] == {}
+
+    @responses.activate
+    def test_upload_bucket_missing_source_path(self, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        itwin_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/bucket_get_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-modeling/itwins/{itwin_id}/bucket',
+                      json=payload, status=200)
+
+        missing_path = os.path.join(self.data_folder, "does_not_exist_12345")
+        r = self.bdh.upload_data(itwin_id, missing_path)
+        assert r.is_error()
+        assert r.get_response_status_code() == 400
+        assert r.error.error.code == "InvalidSourcePath"
+        assert not mock_client_instance.upload_blob.called
 
     @responses.activate
     def test_upload_bucket_link_error(self):
