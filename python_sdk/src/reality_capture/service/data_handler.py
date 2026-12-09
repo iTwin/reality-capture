@@ -85,11 +85,11 @@ class _DataHandler:
                 try:
                     worker(item)
                 except BaseException as exc:
-                    if cancel_event is not None:
-                        cancel_event.set()
                     with iter_lock:
                         if not first_error:
                             first_error.append(exc)
+                    if cancel_event is not None:
+                        cancel_event.set()
                     return
 
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
@@ -191,20 +191,21 @@ class _DataHandler:
                     progress_hook=_download_callback,
                 )
 
-                os.makedirs(os.path.dirname(download_file_path), exist_ok=True)
-                temp_path = f"{download_file_path}.{uuid.uuid4().hex}.tmp"
+                download_dir = os.path.dirname(download_file_path)
+                os.makedirs(download_dir, exist_ok=True)
+                temp_path = os.path.join(download_dir, f".{uuid.uuid4().hex}.tmp")
 
                 try:
                     with open(temp_path, "wb") as file:
                         downloader.readinto(file)
-                    if cancel_event.is_set():
-                        raise RuntimeError("Download cancelled")
                     if not reported_progress and total_size == 0 and progress_hook is not None:
                         with progress_lock:
                             if not cancel_event.is_set() and not progress_hook(100.0):
                                 interrupted = True
                                 cancel_event.set()
                                 raise InterruptedError("Download interrupted by callback function")
+                    if cancel_event.is_set():
+                        raise RuntimeError("Download cancelled")
                     os.replace(temp_path, download_file_path)
                 except BaseException:
                     with contextlib.suppress(OSError):
