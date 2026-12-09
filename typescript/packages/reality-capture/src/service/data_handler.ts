@@ -1,9 +1,8 @@
-import * as fs from "fs";
-import * as path from "path";
+import crypto from "crypto";
+import fs from "fs";
+import path from "path";
 import { ContainerClient } from "@azure/storage-blob";
 import type { AuthorizationClient } from "./auth";
-//TODO : ThreadPool type does not have native Node.js equivalent. Multi-thread for IO must be readapted (here, ploads and downloads are sequential.
-//import { ThreadPool } from "some-threadpool-lib";
 import { DetailedError } from "./error";
 import { Response } from "./response";
 import { RealityCaptureService } from "./service";
@@ -72,12 +71,47 @@ class _DataHandler {
     return [];
   }
 
-  static _getNbThreads(files: Array<[string, number]>): number {
-    const sizeThreshold = 5 * 1024 * 1024; // 5mb
+  static _getConcurrency(files: Array<[string, number]>): number {
+    if (files.length === 0) return 0;
+    const sizeThreshold = 5 * 1024 * 1024; // 5 MiB
     const nbSmallFiles = files.filter(
-      ([_, size]) => size <= sizeThreshold,
+      ([, size]) => size <= sizeThreshold,
     ).length;
-    return Math.min(32, 4 + Math.floor(nbSmallFiles / 100));
+    return Math.min(files.length, 32, 4 + Math.floor(nbSmallFiles / 100));
+  }
+
+  static async _runWithConcurrency<T>(
+    items: T[],
+    concurrency: number,
+    worker: (item: T) => Promise<void>,
+    abortController?: AbortController,
+  ): Promise<void> {
+    if (items.length === 0) return;
+    const workerCount = Math.max(1, Math.min(concurrency, items.length));
+    let nextIndex = 0;
+    let firstError: unknown;
+    let hasError = false;
+
+    const runWorker = async () => {
+      while (!hasError && nextIndex < items.length) {
+        const item = items[nextIndex++];
+        try {
+          await worker(item);
+        } catch (err) {
+          if (!hasError) {
+            hasError = true;
+            firstError = err;
+            abortController?.abort();
+          }
+          return;
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+    if (hasError) {
+      throw firstError;
+    }
   }
 
   static _matchesPrefix(blobName: string, src: string): boolean {
@@ -155,61 +189,88 @@ class _DataHandler {
     return candidate;
   }
 
+  static _createContainerClient(containerUrl: string): ContainerClient {
+    return new ContainerClient(containerUrl, undefined, {
+      retryOptions: {
+        maxTries: 10,
+        retryDelayInMs: 1_000,
+        maxRetryDelayInMs: 30_000,
+      },
+    });
+  }
+
   static async downloadData(
     containerUrl: string,
     dst: string,
     src: string,
     progressHook: ProgressHook,
   ): Promise<Response<null>> {
-    const client = new ContainerClient(containerUrl);
-    const blobs = [];
+    const client = _DataHandler._createContainerClient(containerUrl);
+    const blobs: Array<[string, number]> = [];
     const listOptions = src ? { prefix: src } : undefined;
     for await (const blob of client.listBlobsFlat(listOptions)) {
       if (_DataHandler._matchesPrefix(blob.name, src))
         blobs.push([blob.name, blob.properties.contentLength || 0]);
     }
-    //const nbThreads = _DataHandler._getNbThreads(blobs);
-    const totalSize = blobs.reduce(
-      (acc, [, size]) => acc + (size as number),
-      0,
-    );
-    let proceed = true;
-    const downloadedValues: { [k: string]: number } = {};
+    const totalSize = blobs.reduce((acc, [, size]) => acc + size, 0);
+    let transferredBytes = 0;
+    let interrupted = false;
+    const abortController = new AbortController();
+
+    const reportProgress = (percent: number, throwOnCancel = true) => {
+      if (progressHook && !interrupted) {
+        if (!progressHook(percent)) {
+          interrupted = true;
+          abortController.abort();
+          if (throwOnCancel) {
+            throw new Error("Download interrupted by callback function");
+          }
+        }
+      }
+    };
 
     const downloadBlob = async (blobEntry: [string, number, string]) => {
       const [blobName, blobSize, filePath] = blobEntry;
-      const blockBlobClient = client.getBlobClient(blobName);
-      let loaded = 0;
-      let reportedChunk = false;
-      const downloadResponse = await blockBlobClient.download();
-      const chunks: Buffer[] = [];
-      for await (const chunk of downloadResponse.readableStreamBody!) {
-        reportedChunk = true;
-        loaded += chunk.length;
-        chunks.push(chunk as Buffer);
-        if (progressHook) {
-          downloadedValues[blobName] = loaded;
-          const percent =
-            totalSize > 0
-              ? (Object.values(downloadedValues).reduce((a, b) => a + b, 0) /
-                  totalSize) *
-                100
-              : 100;
-          proceed = proceed && progressHook(percent);
-          if (!proceed)
-            throw new Error("Download interrupted by callback function");
-        }
-      }
-      if (!reportedChunk && progressHook && totalSize === 0) {
-        downloadedValues[blobName] = 0;
-        proceed = proceed && progressHook(100);
-        if (!proceed)
-          throw new Error("Download interrupted by callback function");
-      }
-      // Write file
+      const blobClient = client.getBlobClient(blobName);
+      let reportedProgress = false;
+      let fileLoaded = 0;
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      fs.writeFileSync(filePath, Buffer.concat(chunks));
-      downloadedValues[blobName] = blobSize;
+      const tempPath = `${filePath}.${crypto.randomUUID()}.tmp`;
+      try {
+        await blobClient.downloadToFile(tempPath, 0, undefined, {
+          abortSignal: abortController.signal,
+          maxRetryRequests: 10,
+          onProgress: (ev) => {
+            reportedProgress = true;
+            const delta = ev.loadedBytes - fileLoaded;
+            fileLoaded = ev.loadedBytes;
+            transferredBytes += delta;
+            const percent =
+              totalSize > 0
+                ? Math.min(100, Math.max(0, (transferredBytes / totalSize) * 100))
+                : 100;
+            reportProgress(percent, false);
+          },
+        });
+        if (interrupted) {
+          throw new Error("Download interrupted by callback function");
+        }
+        if (abortController.signal.aborted) {
+          throw new Error("Download aborted");
+        }
+        if (!reportedProgress && totalSize === 0) {
+          reportProgress(100);
+        }
+        fs.renameSync(tempPath, filePath);
+      } catch (err) {
+        try {
+          fs.rmSync(tempPath, { force: true });
+        } catch {
+          // Ignore cleanup errors to preserve the primary download error
+        }
+        throw err;
+      }
+      transferredBytes += blobSize - fileLoaded;
     };
 
     try {
@@ -232,12 +293,15 @@ class _DataHandler {
         resolvedBlobs.push([blobName, blobSize, filePath]);
       }
 
-      // TODO: Implement parallel downloads in Node.js. Here it's sequential for demo purposes.
-      for (const blobEntry of resolvedBlobs) {
-        await downloadBlob(blobEntry);
-      }
+      const concurrency = _DataHandler._getConcurrency(blobs);
+      await _DataHandler._runWithConcurrency(
+        resolvedBlobs,
+        concurrency,
+        downloadBlob,
+        abortController,
+      );
     } catch (err: any) {
-      if (err.message === "Download interrupted by callback function") {
+      if (interrupted || err.message === "Download interrupted by callback function") {
         const de = {
           error: {
             code: "DownloadInterrupted",
@@ -268,10 +332,25 @@ class _DataHandler {
     if (validationError) return validationError;
     const isDirectory = fs.lstatSync(src).isDirectory();
     const files = _DataHandler._getFilesAndSizes(src);
+    const concurrency = _DataHandler._getConcurrency(files);
+    const blockConcurrency = Math.min(16, Math.max(1, Math.floor(32 / Math.max(1, concurrency))));
     const totalSize = files.reduce((acc, [, size]) => acc + size, 0);
-    let proceed = true;
-    const uploadedValues: { [k: string]: number } = {};
-    const client = new ContainerClient(containerUrl);
+    let transferredBytes = 0;
+    let interrupted = false;
+    const abortController = new AbortController();
+    const client = _DataHandler._createContainerClient(containerUrl);
+
+    const reportProgress = (percent: number, throwOnCancel = true) => {
+      if (progressHook && !interrupted) {
+        if (!progressHook(percent)) {
+          interrupted = true;
+          abortController.abort();
+          if (throwOnCancel) {
+            throw new Error("Upload interrupted by callback function");
+          }
+        }
+      }
+    };
 
     const uploadFile = async (fileTuple: [string, number]) => {
       const [fileName, fileSize] = fileTuple;
@@ -279,36 +358,42 @@ class _DataHandler {
       const blockBlobClient = client.getBlockBlobClient(
         path.posix.join(realityDataDst, fileName),
       );
-      let loaded = 0;
-      const data = fs.readFileSync(filePath);
-      // Simulate progress with one chunk for demo (implement chunked upload for real progress)
-      await blockBlobClient.upload(data, data.length, {
+      let reportedProgress = false;
+      let fileLoaded = 0;
+      await blockBlobClient.uploadFile(filePath, {
+        abortSignal: abortController.signal,
+        concurrency: blockConcurrency,
         onProgress: (ev) => {
-          loaded = ev.loadedBytes;
-          if (progressHook) {
-            uploadedValues[fileName] = loaded;
-            const percent =
-              totalSize > 0
-                ? (Object.values(uploadedValues).reduce((a, b) => a + b, 0) /
-                    totalSize) *
-                  100
-                : 100;
-            proceed = proceed && progressHook(percent);
-            if (!proceed)
-              throw new Error("Upload interrupted by callback function");
-          }
+          reportedProgress = true;
+          const delta = ev.loadedBytes - fileLoaded;
+          fileLoaded = ev.loadedBytes;
+          transferredBytes += delta;
+          const percent =
+            totalSize > 0
+              ? Math.min(100, Math.max(0, (transferredBytes / totalSize) * 100))
+              : 100;
+          reportProgress(percent, false);
         },
         blobHTTPHeaders: { blobContentType: "application/octet-stream" },
       });
-      uploadedValues[fileName] = fileSize;
+      if (interrupted) {
+        throw new Error("Upload interrupted by callback function");
+      }
+      if (!reportedProgress && totalSize === 0) {
+        reportProgress(100);
+      }
+      transferredBytes += fileSize - fileLoaded;
     };
 
     try {
-      for (const fileTuple of files) {
-        await uploadFile(fileTuple);
-      }
+      await _DataHandler._runWithConcurrency(
+        files,
+        concurrency,
+        uploadFile,
+        abortController,
+      );
     } catch (err: any) {
-      if (err.message === "Upload interrupted by callback function") {
+      if (interrupted || err.message === "Upload interrupted by callback function") {
         const de = {
           error: {
             code: "UploadInterrupted",
@@ -328,7 +413,7 @@ class _DataHandler {
 
   static async listData(containerUrl: string): Promise<Response<string[]>> {
     try {
-      const client = new ContainerClient(containerUrl);
+      const client = _DataHandler._createContainerClient(containerUrl);
       const blobNames: string[] = [];
       for await (const blob of client.listBlobsFlat()) {
         blobNames.push(blob.name);
@@ -349,7 +434,7 @@ class _DataHandler {
     containerUrl: string,
     filesToDelete: string[],
   ): Promise<Response<null>> {
-    const client = new ContainerClient(containerUrl);
+    const client = _DataHandler._createContainerClient(containerUrl);
     const failed: string[] = [];
     for (const file of filesToDelete) {
       try {
