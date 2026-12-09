@@ -234,8 +234,9 @@ class _DataHandler {
       const blobClient = client.getBlobClient(blobName);
       let reportedProgress = false;
       let fileLoaded = 0;
-      fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      const tempPath = `${filePath}.${crypto.randomUUID()}.tmp`;
+      const downloadDir = path.dirname(filePath);
+      fs.mkdirSync(downloadDir, { recursive: true });
+      const tempPath = path.join(downloadDir, `.${crypto.randomUUID()}.tmp`);
       try {
         await blobClient.downloadToFile(tempPath, 0, undefined, {
           abortSignal: abortController.signal,
