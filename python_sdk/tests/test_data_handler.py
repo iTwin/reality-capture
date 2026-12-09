@@ -1171,7 +1171,7 @@ class TestDataHandlerConcurrency:
                 idx = started
                 started += 1
                 seen_concurrency.append(kwargs["max_concurrency"])
-            if idx == 0:
+            if idx == 1:
                 raise RuntimeError("upload boom")
             time.sleep(0.02)
 
@@ -1201,7 +1201,7 @@ class TestDataHandlerConcurrency:
                 idx = started
                 started += 1
                 seen_concurrency.append(kwargs["max_concurrency"])
-            if idx == 0:
+            if idx == 1:
                 raise RuntimeError("download boom")
             time.sleep(0.02)
             stream = MagicMock()
@@ -1287,7 +1287,6 @@ class TestDataHandlerConcurrency:
             with contextlib.suppress(threading.BrokenBarrierError):
                 barrier.wait()
             hook(50, 100)
-            hook(100, 100)
 
         mock_client_instance.upload_blob.side_effect = upload_side_effect
         r = _DataHandler.upload_data("https://example.invalid/container", str(tmp_path), "", progress_hook)
@@ -1397,7 +1396,6 @@ class TestDataHandlerConcurrency:
                     barrier.wait()
                 f.write(b"partial")
                 hook(50, 100)
-                return 7
 
             stream.readinto.side_effect = readinto
             return stream
