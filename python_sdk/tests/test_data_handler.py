@@ -1,9 +1,11 @@
 import json
 import os
+import threading
+import time
 from collections import namedtuple
 
 import responses
-from reality_capture.service.data_handler import RealityDataHandler, BucketDataHandler
+from reality_capture.service.data_handler import RealityDataHandler, BucketDataHandler, _DataHandler
 from unittest.mock import patch, MagicMock
 import pytest
 import tempfile
@@ -1133,3 +1135,84 @@ class TestBucketDataHandler:
         r = self.bdh.delete_data(itwin_id, ["a.txt"])
         assert not r.is_error()
         assert r.get_response_status_code() == 204
+
+
+class TestDataHandlerConcurrency:
+    def test_concurrency_bounds_cap_total_connections(self):
+        assert _DataHandler._get_nb_threads([]) == 0
+        assert _DataHandler._get_nb_threads([("a", 10)]) == 1
+        assert _DataHandler._get_blob_concurrency(1) == 16
+
+        four_files = [(f"f{i}", 10) for i in range(4)]
+        nb_4 = _DataHandler._get_nb_threads(four_files)
+        assert nb_4 == 4
+        assert _DataHandler._get_blob_concurrency(nb_4) == 8
+        assert nb_4 * _DataHandler._get_blob_concurrency(nb_4) <= 32
+
+        many_small = [(f"f{i}", 10) for i in range(3000)]
+        nb_many = _DataHandler._get_nb_threads(many_small)
+        assert nb_many == 32
+        assert _DataHandler._get_blob_concurrency(nb_many) == 1
+        assert nb_many * _DataHandler._get_blob_concurrency(nb_many) <= 32
+
+    def test_upload_data_coordinates_max_concurrency_and_fails_fast(self, mock_container_client_default, tmp_path):
+        _, mock_client_instance = mock_container_client_default
+        for i in range(20):
+            (tmp_path / f"f_{i:02d}.txt").write_text("data")
+
+        seen_concurrency = []
+        started = 0
+        lock = threading.Lock()
+
+        def upload_side_effect(*args, **kwargs):
+            nonlocal started
+            with lock:
+                idx = started
+                started += 1
+                seen_concurrency.append(kwargs["max_concurrency"])
+            if idx == 0:
+                raise RuntimeError("upload boom")
+            time.sleep(0.02)
+
+        mock_client_instance.upload_blob.side_effect = upload_side_effect
+        r = _DataHandler.upload_data("https://example.invalid/container", str(tmp_path), "", None)
+
+        assert r.is_error()
+        assert r.get_response_status_code() == 500
+        assert r.error.error.code == "UploadFailure"
+        # 20 small files -> 4 threads -> max_concurrency = 32 // 4 = 8
+        assert all(c == 8 for c in seen_concurrency)
+        # Fail-fast: remaining queued files are not started after the first error
+        assert started < 20
+
+    def test_download_data_coordinates_max_concurrency_and_fails_fast(self, mock_container_client_default, tmp_path):
+        _, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob(f"b_{i:02d}.txt", 4) for i in range(20)]
+
+        seen_concurrency = []
+        started = 0
+        lock = threading.Lock()
+
+        def download_side_effect(*args, **kwargs):
+            nonlocal started
+            with lock:
+                idx = started
+                started += 1
+                seen_concurrency.append(kwargs["max_concurrency"])
+            if idx == 0:
+                raise RuntimeError("download boom")
+            time.sleep(0.02)
+            stream = MagicMock()
+            stream.readinto.side_effect = mock_readinto_ok
+            return stream
+
+        mock_client_instance.download_blob.side_effect = download_side_effect
+        r = _DataHandler.download_data("https://example.invalid/container", str(tmp_path), "", None)
+
+        assert r.is_error()
+        assert r.get_response_status_code() == 500
+        assert r.error.error.code == "DownloadFailure"
+        assert all(c == 8 for c in seen_concurrency)
+        assert started < 20
+

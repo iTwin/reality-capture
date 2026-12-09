@@ -2,6 +2,8 @@ import contextlib
 import os.path
 import posixpath
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Optional
 from reality_capture.service.error import DetailedErrorResponse, DetailedError, Error
 from reality_capture.service.response import Response
@@ -9,7 +11,6 @@ from reality_capture.service.service import RealityCaptureService
 from reality_capture.service.reality_data import RealityDataUpdate, RealityData, ContainerDetails
 from reality_capture.service.bucket import BucketResponse
 from azure.storage.blob import ContainerClient
-from multiprocessing.pool import ThreadPool
 
 
 class _DataHandler:
@@ -47,9 +48,48 @@ class _DataHandler:
 
     @staticmethod
     def _get_nb_threads(files: list[(str, int)]) -> int:
+        if not files:
+            return 0
         size_threshold = 5 * 1024 * 1024  # 5mb
         nb_small_files = sum(size <= size_threshold for _, size in files)
-        return min(32, 4 + nb_small_files // 100)  # control number of threads considering quantity of files
+        return min(len(files), 32, 4 + nb_small_files // 100)  # control number of threads considering quantity of files
+
+    @staticmethod
+    def _get_blob_concurrency(nb_threads: int) -> int:
+        return min(16, max(1, 32 // max(1, nb_threads)))
+
+    @staticmethod
+    def _run_with_concurrency(items: list, nb_threads: int, worker: Callable) -> None:
+        if not items:
+            return
+        max_workers = max(1, min(nb_threads, len(items)))
+        item_iter = iter(items)
+        iter_lock = threading.Lock()
+        first_error: list[BaseException] = []
+
+        def _worker_loop() -> None:
+            while True:
+                with iter_lock:
+                    if first_error:
+                        return
+                    try:
+                        item = next(item_iter)
+                    except StopIteration:
+                        return
+                try:
+                    worker(item)
+                except BaseException as exc:
+                    with iter_lock:
+                        if not first_error:
+                            first_error.append(exc)
+                    return
+
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures = [executor.submit(_worker_loop) for _ in range(max_workers)]
+            for future in futures:
+                future.result()
+        if first_error:
+            raise first_error[0]
 
     @staticmethod
     def _matches_prefix(blob_name: str, src: str) -> bool:
@@ -101,6 +141,7 @@ class _DataHandler:
                 if _DataHandler._matches_prefix(blob.name, src)
             ]
             nb_threads = _DataHandler._get_nb_threads(blobs_tuple)
+            blob_concurrency = _DataHandler._get_blob_concurrency(nb_threads)
 
             total_size = sum(n for _, n in blobs_tuple)
             proceed = True
@@ -122,7 +163,7 @@ class _DataHandler:
                 downloader = client.download_blob(
                     blob_name,
                     connection_timeout=60,
-                    max_concurrency=16,
+                    max_concurrency=blob_concurrency,
                     retry_total=20,
                     retry_connect=10,
                     progress_hook=_download_callback,
@@ -158,8 +199,7 @@ class _DataHandler:
                     seen_destinations.add(dest_key)
                     resolved_blobs.append((blob_name, blob_size, download_file_path))
 
-                with ThreadPool(processes=nb_threads) as pool:
-                    pool.map(_download_blob, resolved_blobs)
+                _DataHandler._run_with_concurrency(resolved_blobs, nb_threads, _download_blob)
             except InterruptedError as _:
                 de = DetailedErrorResponse(error={"code": "DownloadInterrupted",
                                                   "message": "Download was interrupted by user."})
@@ -178,6 +218,7 @@ class _DataHandler:
         is_dir = os.path.isdir(src)
         files = _DataHandler._get_files_and_sizes(src)
         nb_threads = _DataHandler._get_nb_threads(files)
+        blob_concurrency = _DataHandler._get_blob_concurrency(nb_threads)
         total_size = sum(size for _, size in files)
         proceed = True
         uploaded_values = {}
@@ -202,7 +243,7 @@ class _DataHandler:
                             posixpath.join(reality_data_dst, file_tuple[0]),
                             data,
                             connection_timeout=60,
-                            max_concurrency=16,
+                            max_concurrency=blob_concurrency,
                             retry_total=20,
                             retry_connect=10,
                             progress_hook=_upload_callback,
@@ -211,8 +252,7 @@ class _DataHandler:
                     nonlocal uploaded_values
                     uploaded_values[file_tuple[0]] = file_tuple[1]
 
-                with ThreadPool(processes=nb_threads) as pool:
-                    pool.map(_upload_file, files)
+                _DataHandler._run_with_concurrency(files, nb_threads, _upload_file)
         except InterruptedError as _:
             de = DetailedErrorResponse(error={"code": "UploadInterrupted",
                                               "message": "Upload was interrupted by user."})
