@@ -44,7 +44,9 @@ from reality_capture.specifications.vector_optimization import (VectorOptimizati
 # from reality_capture.specifications.cs_tiler import (ContextSceneTilerSpecifications,
 #                                                      ContextSceneTilerSpecificationsCreate)
 from reality_capture.specifications.training import (TrainingO2DSpecificationsCreate, TrainingO2DSpecifications,
-                                                     TrainingS3DSpecificationsCreate, TrainingS3DSpecifications)
+                                                     TrainingS3DSpecificationsCreate, TrainingS3DSpecifications,
+                                                     TrainingChangeDetectionSpecificationsCreate,
+                                                     TrainingChangeDetectionSpecifications)
 from reality_capture.specifications.gaussian_splats import (GaussianSplatsSpecificationsCreate,
                                                             GaussianSplatsSpecifications)
 from reality_capture.specifications.eval_o2d import (EvalO2DSpecificationsCreate, EvalO2DSpecifications)
@@ -80,6 +82,7 @@ class JobType(Enum):
     WATER_CONSTRAINTS = "WaterConstraints"
     TRAINING_O2D = "TrainingO2D"
     TRAINING_S3D = "TrainingS3D"
+    TRAINING_CHANGE_DETECTION = "TrainingChangeDetection"
     CLEARANCE_CHECKER = "ClearanceChecker"
     CLEARANCE_FOOTPRINT = "ClearanceFootprint"
     POINT_CLOUD_CONVERSION = "PointCloudConversion"
@@ -105,6 +108,7 @@ def _get_appropriate_service(jt: JobType):
     if jt in [JobType.OBJECTS_2D, JobType.SEGMENTATION_2D, JobType.SEGMENTATION_3D, JobType.SEGMENTATION_ORTHOPHOTO,
               JobType.CHANGE_DETECTION, JobType.EVAL_O2D, JobType.EVAL_O3D, JobType.EVAL_S2D,
               JobType.EVAL_S3D, JobType.EVAL_SORTHO, JobType.TRAINING_O2D, JobType.TRAINING_S3D,
+              JobType.TRAINING_CHANGE_DETECTION,
               JobType.CLEARANCE_CHECKER, JobType.CLEARANCE_FOOTPRINT]:
         return Service.ANALYSIS
     if jt in [JobType.POINT_CLOUD_CONVERSION, JobType.POINT_CLOUD_OPTIMIZATION, JobType.MESH_SAMPLING,
@@ -148,6 +152,7 @@ _CREATE_SPECIFICATION_MODELS: dict[JobType, type[BaseModel]] = {
     JobType.WATER_CONSTRAINTS: WaterConstraintsSpecificationsCreate,
     JobType.TRAINING_O2D: TrainingO2DSpecificationsCreate,
     JobType.TRAINING_S3D: TrainingS3DSpecificationsCreate,
+    JobType.TRAINING_CHANGE_DETECTION: TrainingChangeDetectionSpecificationsCreate,
     JobType.CLEARANCE_CHECKER: ClearanceCheckerSpecificationsCreate,
     JobType.CLEARANCE_FOOTPRINT: ClearanceFootprintSpecificationsCreate,
     JobType.POINT_CLOUD_CONVERSION: PointCloudConversionSpecificationsCreate,
@@ -178,7 +183,8 @@ class JobCreate(BaseModel):
                         MeshSamplingSpecificationsCreate, MeshOptimizationSpecificationsCreate,
                         TileMapOptimizationSpecificationsCreate,
                         VectorOptimizationSpecificationsCreate, # ContextSceneTilerSpecificationsCreate,
-                        TrainingO2DSpecificationsCreate, TrainingS3DSpecificationsCreate] = (
+                        TrainingO2DSpecificationsCreate, TrainingS3DSpecificationsCreate,
+                        TrainingChangeDetectionSpecificationsCreate] = (
         Field(description="Specifications aligned with the job type."))
     itwin_id: str = Field(description="iTwin ID, used by the service for finding "
                                       "input reality data and uploading output data.",
@@ -239,7 +245,8 @@ class Job(BaseModel):
                         PointCloudConversionSpecifications, PCOptimizationSpecifications,
                         MeshSamplingSpecifications, MeshOptimizationSpecifications, TileMapOptimizationSpecifications,
                         VectorOptimizationSpecifications, # ContextSceneTilerSpecifications,
-                        TrainingO2DSpecifications, TrainingS3DSpecifications] = (
+                        TrainingO2DSpecifications, TrainingS3DSpecifications,
+                        TrainingChangeDetectionSpecifications] = (
         Field(description="Specifications aligned with the job type."))
 
     @field_validator("specifications", mode="plain")
@@ -295,6 +302,8 @@ class Job(BaseModel):
             specifications = TrainingO2DSpecifications(**raw_dict)
         elif job_type == JobType.TRAINING_S3D:
             specifications = TrainingS3DSpecifications(**raw_dict)
+        elif job_type == JobType.TRAINING_CHANGE_DETECTION:
+            specifications = TrainingChangeDetectionSpecifications(**raw_dict)
         elif job_type == JobType.CLEARANCE_CHECKER:
             specifications = ClearanceCheckerSpecifications(**raw_dict)
         elif job_type == JobType.CLEARANCE_FOOTPRINT:
