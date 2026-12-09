@@ -1,9 +1,12 @@
+import contextlib
 import json
 import os
+import threading
+import time
 from collections import namedtuple
 
 import responses
-from reality_capture.service.data_handler import RealityDataHandler, BucketDataHandler
+from reality_capture.service.data_handler import RealityDataHandler, BucketDataHandler, _DataHandler
 from unittest.mock import patch, MagicMock
 import pytest
 import tempfile
@@ -239,6 +242,44 @@ class TestRealityDataHandler:
         r = self.rdh.upload_data(rd_id, f"{self.data_folder}/reality_data_read_access_200.json")
         assert not r.is_error()
         assert r.get_response_status_code() == 200
+
+    @responses.activate
+    def test_upload_data_reuses_and_closes_container_client(self, mock_container_client_default, tmp_path):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        mock_client_instance.upload_blob.side_effect = mock_blob
+
+        for i in range(3):
+            (tmp_path / f"file_{i}.txt").write_text(f"payload-{i}")
+
+        rd_id = "d91751e9-9a24-417a-a29c-071c0dca33f0"
+        with open(f"{self.data_folder}/reality_data_read_access_200.json", 'r') as payload_data:
+            payload = json.load(payload_data)
+        with open(f"{self.data_folder}/reality_data_get_200.json", 'r') as payload_data:
+            pl_author = json.load(payload_data)
+        responses.add(responses.GET,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}/writeaccess',
+                      json=payload, status=200)
+        responses.add(responses.PATCH,
+                      f'https://api.bentley.com/reality-management/reality-data/{rd_id}',
+                      json=pl_author, status=200)
+
+        self.rdh.set_progress_hook(None)
+        r = self.rdh.upload_data(rd_id, str(tmp_path))
+        assert not r.is_error()
+        assert r.get_response_status_code() == 200
+        assert mock_client_class.call_count == 1
+        assert mock_client_instance.upload_blob.call_count == 3
+        mock_client_instance.close.assert_called_once()
+
+        # Client is also closed when upload fails
+        mock_client_class.reset_mock()
+        mock_client_instance.reset_mock()
+        mock_client_instance.upload_blob.side_effect = mock_blob_except
+        r_fail = self.rdh.upload_data(rd_id, str(tmp_path))
+        assert r_fail.is_error()
+        assert r_fail.get_response_status_code() == 500
+        assert mock_client_class.call_count == 1
+        mock_client_instance.close.assert_called_once()
 
     @responses.activate
     def test_upload_data_authoring_error_end(self, mock_container_client_default):
@@ -1095,3 +1136,324 @@ class TestBucketDataHandler:
         r = self.bdh.delete_data(itwin_id, ["a.txt"])
         assert not r.is_error()
         assert r.get_response_status_code() == 204
+
+
+class TestDataHandlerConcurrency:
+    def test_concurrency_bounds_cap_total_connections(self):
+        assert _DataHandler._get_nb_threads([]) == 0
+        assert _DataHandler._get_nb_threads([("a", 10)]) == 1
+        assert _DataHandler._get_blob_concurrency(1) == 16
+
+        four_files = [(f"f{i}", 10) for i in range(4)]
+        nb_4 = _DataHandler._get_nb_threads(four_files)
+        assert nb_4 == 4
+        assert _DataHandler._get_blob_concurrency(nb_4) == 8
+        assert nb_4 * _DataHandler._get_blob_concurrency(nb_4) <= 32
+
+        many_small = [(f"f{i}", 10) for i in range(3000)]
+        nb_many = _DataHandler._get_nb_threads(many_small)
+        assert nb_many == 32
+        assert _DataHandler._get_blob_concurrency(nb_many) == 1
+        assert nb_many * _DataHandler._get_blob_concurrency(nb_many) <= 32
+
+    def test_upload_data_coordinates_max_concurrency_and_fails_fast(self, mock_container_client_default, tmp_path):
+        _, mock_client_instance = mock_container_client_default
+        for i in range(20):
+            (tmp_path / f"f_{i:02d}.txt").write_text("data")
+
+        seen_concurrency = []
+        started = 0
+        lock = threading.Lock()
+
+        def upload_side_effect(*args, **kwargs):
+            nonlocal started
+            with lock:
+                idx = started
+                started += 1
+                seen_concurrency.append(kwargs["max_concurrency"])
+            if idx == 1:
+                raise RuntimeError("upload boom")
+            time.sleep(0.02)
+
+        mock_client_instance.upload_blob.side_effect = upload_side_effect
+        r = _DataHandler.upload_data("https://example.invalid/container", str(tmp_path), "", None)
+
+        assert r.is_error()
+        assert r.get_response_status_code() == 500
+        assert r.error.error.code == "UploadFailure"
+        # 20 small files -> 4 threads -> max_concurrency = 32 // 4 = 8
+        assert all(c == 8 for c in seen_concurrency)
+        # Fail-fast: remaining queued files are not started after the first error
+        assert started < 20
+
+    def test_download_data_coordinates_max_concurrency_and_fails_fast(self, mock_container_client_default, tmp_path):
+        _, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob(f"b_{i:02d}.txt", 4) for i in range(20)]
+
+        seen_concurrency = []
+        started = 0
+        lock = threading.Lock()
+
+        def download_side_effect(*args, **kwargs):
+            nonlocal started
+            with lock:
+                idx = started
+                started += 1
+                seen_concurrency.append(kwargs["max_concurrency"])
+            if idx == 1:
+                raise RuntimeError("download boom")
+            time.sleep(0.02)
+            stream = MagicMock()
+            stream.readinto.side_effect = mock_readinto_ok
+            return stream
+
+        mock_client_instance.download_blob.side_effect = download_side_effect
+        r = _DataHandler.download_data("https://example.invalid/container", str(tmp_path), "", None)
+
+        assert r.is_error()
+        assert r.get_response_status_code() == 500
+        assert r.error.error.code == "DownloadFailure"
+        assert all(c == 8 for c in seen_concurrency)
+        assert started < 20
+
+    def test_progress_tracking_handles_retry_byte_resets(self, mock_container_client_default, tmp_path):
+        _, mock_client_instance = mock_container_client_default
+        data_file = tmp_path / "retry.bin"
+        data_file.write_bytes(b"x" * 100)
+
+        upload_percentages = []
+
+        def upload_with_retry(*args, **kwargs):
+            hook = kwargs["progress_hook"]
+            hook(50, 100)
+            hook(20, 100)  # simulated retry reset
+            hook(100, 100)
+
+        mock_client_instance.upload_blob.side_effect = upload_with_retry
+        r_up = _DataHandler.upload_data(
+            "https://example.invalid/container",
+            str(data_file),
+            "",
+            lambda p: upload_percentages.append(p) or True,
+        )
+        assert not r_up.is_error()
+        assert upload_percentages == [50.0, 20.0, 100.0]
+
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob("retry.bin", 100)]
+        download_percentages = []
+
+        def download_with_retry(*args, **kwargs):
+            hook = kwargs["progress_hook"]
+            stream = MagicMock()
+
+            def readinto(f):
+                hook(60, 100)
+                hook(10, 100)  # simulated retry reset
+                hook(100, 100)
+                return f.write(b"x" * 100)
+
+            stream.readinto.side_effect = readinto
+            return stream
+
+        mock_client_instance.download_blob.side_effect = download_with_retry
+        dst_dir = tmp_path / "dl"
+        dst_dir.mkdir()
+        r_dl = _DataHandler.download_data(
+            "https://example.invalid/container",
+            str(dst_dir),
+            "",
+            lambda p: download_percentages.append(p) or True,
+        )
+        assert not r_dl.is_error()
+        assert download_percentages == [60.0, 10.0, 100.0]
+
+    def test_cooperative_cancellation_stops_sibling_workers(self, mock_container_client_default, tmp_path):
+        _, mock_client_instance = mock_container_client_default
+        for i in range(4):
+            (tmp_path / f"f_{i}.bin").write_bytes(b"a" * 100)
+
+        hook_calls = 0
+        barrier = threading.Barrier(2, timeout=2.0)
+
+        def progress_hook(_pct):
+            nonlocal hook_calls
+            hook_calls += 1
+            return False
+
+        def upload_side_effect(*args, **kwargs):
+            hook = kwargs["progress_hook"]
+            with contextlib.suppress(threading.BrokenBarrierError):
+                barrier.wait()
+            hook(50, 100)
+
+        mock_client_instance.upload_blob.side_effect = upload_side_effect
+        r = _DataHandler.upload_data("https://example.invalid/container", str(tmp_path), "", progress_hook)
+
+        assert r.is_error()
+        assert r.get_response_status_code() == 499
+        assert r.error.error.code == "UploadInterrupted"
+        # Once progress_hook returns False, sibling workers observe cancel_event without calling progress_hook again
+        assert hook_calls == 1
+
+    def test_download_preserves_existing_file_on_failure_and_leaves_no_tmp(self, mock_container_client_default, tmp_path):
+        _, mock_client_instance = mock_container_client_default
+        existing_file = tmp_path / "existing.bin"
+        existing_file.write_bytes(b"original-content")
+
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob("existing.bin", 100)]
+        mock_stream = MagicMock()
+        mock_stream.readinto.side_effect = mock_readinto_partial_except
+        mock_client_instance.download_blob.return_value = mock_stream
+
+        r = _DataHandler.download_data("https://example.invalid/container", str(tmp_path), "", None)
+
+        assert r.is_error()
+        assert r.get_response_status_code() == 500
+        assert r.error.error.code == "DownloadFailure"
+        assert existing_file.read_bytes() == b"original-content"
+        assert os.listdir(tmp_path) == ["existing.bin"]
+
+    def test_zero_byte_fallback_reports_100_and_supports_cancellation(self, mock_container_client_default, tmp_path):
+        _, mock_client_instance = mock_container_client_default
+        empty_file = tmp_path / "empty.bin"
+        empty_file.write_bytes(b"")
+
+        mock_client_instance.upload_blob.side_effect = lambda *args, **kwargs: None
+        reported = []
+        r_ok = _DataHandler.upload_data(
+            "https://example.invalid/container",
+            str(empty_file),
+            "",
+            lambda p: reported.append(p) or True,
+        )
+        assert not r_ok.is_error()
+        assert reported == [100.0]
+
+        r_cancel = _DataHandler.upload_data(
+            "https://example.invalid/container",
+            str(empty_file),
+            "",
+            lambda _p: False,
+        )
+        assert r_cancel.is_error()
+        assert r_cancel.get_response_status_code() == 499
+        assert r_cancel.error.error.code == "UploadInterrupted"
+
+        # 0-byte download fallback (success and cancellation)
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob("empty.bin", 0)]
+        mock_stream = MagicMock()
+        mock_stream.readinto.side_effect = lambda f: f.write(b"")
+        mock_client_instance.download_blob.return_value = mock_stream
+
+        dl_dir = tmp_path / "dl_empty"
+        dl_dir.mkdir()
+        dl_reported = []
+        r_dl_ok = _DataHandler.download_data(
+            "https://example.invalid/container",
+            str(dl_dir),
+            "",
+            lambda p: dl_reported.append(p) or True,
+        )
+        assert not r_dl_ok.is_error()
+        assert dl_reported == [100.0]
+
+        dl_cancel_dir = tmp_path / "dl_empty_cancel"
+        dl_cancel_dir.mkdir()
+        r_dl_cancel = _DataHandler.download_data(
+            "https://example.invalid/container",
+            str(dl_cancel_dir),
+            "",
+            lambda _p: False,
+        )
+        assert r_dl_cancel.is_error()
+        assert r_dl_cancel.get_response_status_code() == 499
+        assert r_dl_cancel.error.error.code == "DownloadInterrupted"
+        assert os.listdir(dl_cancel_dir) == []
+
+    def test_download_cooperative_cancellation_stops_sibling_workers(self, mock_container_client_default, tmp_path):
+        _, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob(f"b_{i}.bin", 100) for i in range(4)]
+
+        hook_calls = 0
+        barrier = threading.Barrier(2, timeout=2.0)
+
+        def progress_hook(_pct):
+            nonlocal hook_calls
+            hook_calls += 1
+            return False
+
+        def download_side_effect(*args, **kwargs):
+            hook = kwargs["progress_hook"]
+            stream = MagicMock()
+
+            def readinto(f):
+                with contextlib.suppress(threading.BrokenBarrierError):
+                    barrier.wait()
+                f.write(b"partial")
+                hook(50, 100)
+
+            stream.readinto.side_effect = readinto
+            return stream
+
+        mock_client_instance.download_blob.side_effect = download_side_effect
+        r = _DataHandler.download_data("https://example.invalid/container", str(tmp_path), "", progress_hook)
+
+        assert r.is_error()
+        assert r.get_response_status_code() == 499
+        assert r.error.error.code == "DownloadInterrupted"
+        assert hook_calls == 1
+        assert os.listdir(tmp_path) == []
+
+    def test_empty_upload_and_download_succeed_without_transfers(self, mock_container_client_default, tmp_path):
+        _, mock_client_instance = mock_container_client_default
+        mock_client_instance.list_blobs.return_value = []
+
+        r_up = _DataHandler.upload_data("https://example.invalid/container", str(tmp_path), "", None)
+        assert not r_up.is_error()
+        assert r_up.get_response_status_code() == 200
+        assert not mock_client_instance.upload_blob.called
+
+        r_dl = _DataHandler.download_data("https://example.invalid/container", str(tmp_path), "", None)
+        assert not r_dl.is_error()
+        assert r_dl.get_response_status_code() == 200
+        assert not mock_client_instance.download_blob.called
+
+    def test_download_discards_temp_file_if_cancelled_before_rename(self, mock_container_client_default, tmp_path):
+        _, mock_client_instance = mock_container_client_default
+        MyBlob = namedtuple("MyBlob", ["name", "size"])
+        mock_client_instance.list_blobs.return_value = [MyBlob("fail.bin", 10), MyBlob("late.bin", 10)]
+
+        failed_event = threading.Event()
+
+        def download_side_effect(blob_name, *args, **kwargs):
+            stream = MagicMock()
+            if blob_name == "fail.bin":
+                def fail_readinto(f):
+                    f.write(b"x")
+                    failed_event.set()
+                    raise RuntimeError("boom")
+                stream.readinto.side_effect = fail_readinto
+            else:
+                def late_readinto(f):
+                    failed_event.wait(timeout=2.0)
+                    time.sleep(0.02)
+                    return f.write(b"late-data")
+                stream.readinto.side_effect = late_readinto
+            return stream
+
+        mock_client_instance.download_blob.side_effect = download_side_effect
+        r = _DataHandler.download_data("https://example.invalid/container", str(tmp_path), "", None)
+
+        assert r.is_error()
+        assert r.get_response_status_code() == 500
+        assert r.error.error.code == "DownloadFailure"
+        assert os.listdir(tmp_path) == []
+
+
+
+
