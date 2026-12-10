@@ -32,7 +32,7 @@ class JobType(Enum):
     CLEARANCE_FOOTPRINT = "ClearanceFootprint"
     POINT_CLOUD_CONVERSION = "PointCloudConversion"
     POINT_CLOUD_OPTIMIZATION = "PointCloudOptimization"
-	MESH_OPTIMIZATION = "MeshOptimization"
+    MESH_OPTIMIZATION = "MeshOptimization"
     MESH_SAMPLING = "MeshSampling"
     TILE_MAP_OPTIMIZATION = "TileMapOptimization"
     VECTOR_OPTIMIZATION = "VectorOptimization"
