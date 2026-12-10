@@ -1,5 +1,29 @@
 # Change Log - @itwin/reality-capture
 
+## 1.10.5
+
+### Patch Changes
+
+- d2565ec: Fix eslint parser & plugin security issue
+
+## 1.10.4
+
+### Patch Changes
+
+- 306f85b: Fix serialize-javascript dep security issue (Upgrade mocha from 11.8 to 12.0)
+
+## 1.10.3
+
+### Patch Changes
+
+- bc8a0cc: Add authoring in reality data upload. Remove cost estimation and other minor fixes.
+
+## 1.10.2
+
+### Patch Changes
+
+- 5d55b5a: Fix Reality Management trailing slash issue
+
 ## 1.10.1
 
 Fri, 06 Nov 2026 10:28:45 GMT

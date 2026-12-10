@@ -1,5 +1,35 @@
 # Change Log - @itwin/reality-data-client
 
+## 1.6.6
+
+### Patch Changes
+
+- d2565ec: Fix eslint plugin & parser security issue
+
+## 1.6.5
+
+### Patch Changes
+
+- 306f85b: Fix serialize-javascript dep security issue (Upgrade mocha from 11.8 to 12.0)
+
+## 1.6.4
+
+### Patch Changes
+
+- f2cc35d: Use reality-capture 1.10.3
+
+## 1.6.3
+
+### Patch Changes
+
+- 4003daa: Refresh cached container URLs when the access token changes and update dependencies.
+
+## 1.6.2
+
+### Patch Changes
+
+- 5755c9f: Fix Reality Management trailing slash issue
+
 ## 1.6.1
 
 Thu, 05 Nov 2026 10:24:36 GMT

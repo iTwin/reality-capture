@@ -1,4 +1,4 @@
-from reality_capture.service.job import Job
+from reality_capture.service.job import Job, JobCreate, JobType, Service
 from reality_capture.specifications.calibration import CalibrationSpecifications
 from reality_capture.specifications.change_detection import ChangeDetectionSpecifications
 from reality_capture.specifications.constraints import ConstraintsSpecifications
@@ -17,6 +17,7 @@ from reality_capture.specifications.segmentation2d import Segmentation2DSpecific
 from reality_capture.specifications.segmentation3d import Segmentation3DSpecifications
 from reality_capture.specifications.segmentation_orthophoto import SegmentationOrthophotoSpecifications
 from reality_capture.specifications.tiling import TilingSpecifications
+from reality_capture.specifications.training import TrainingO2DSpecifications
 from reality_capture.specifications.touchup import TouchUpImportSpecifications, TouchUpExportSpecifications
 from reality_capture.specifications.training import TrainingS3DSpecifications
 from reality_capture.specifications.water_constraints import WaterConstraintsSpecifications
@@ -25,10 +26,12 @@ from reality_capture.specifications.clearance_footprint import ClearanceFootprin
 from reality_capture.specifications.point_cloud_conversion import PointCloudConversionSpecifications
 from reality_capture.specifications.point_cloud_optimization import PCOptimizationSpecifications
 from reality_capture.specifications.mesh_sampling import MeshSamplingSpecifications
+from reality_capture.specifications.mesh_optimization import MeshOptimizationSpecifications, MeshOptimizationSpecificationsCreate
 from reality_capture.specifications.tile_map_optimization import TileMapOptimizationSpecifications
 from reality_capture.specifications.vector_optimization import VectorOptimizationSpecifications
 #from reality_capture.specifications.cs_tiler import ContextSceneTilerSpecifications
 import pytest
+from pydantic import ValidationError
 from unittest.mock import patch, MagicMock
 import reality_capture.service.job as job_module
 
@@ -417,6 +420,31 @@ class TestJobValidator:
         job = Job(**j)
         assert isinstance(job.specifications, ClearanceFootprintSpecifications)
 
+    def test_validation_training_o2d(self):
+        j = self.j_base.copy()
+        j["type"] = "TrainingO2D"
+        j["specifications"] = {
+            "inputs": {
+                "objects2Ds": ["scene_id"],
+                "detectorName": "detector"
+            },
+            "outputs": {
+                "detector": "detector/1.0"
+            },
+            "options": {
+                "epochs": 10,
+                "versionNumber": "1.0",
+                "features": ["RGB"]
+            }
+        }
+        job = Job(**j)
+        assert job.type == JobType.TRAINING_O2D
+        assert isinstance(job.specifications, TrainingO2DSpecifications)
+        assert job.specifications.inputs.objects2ds == ["scene_id"]
+        assert job.specifications.outputs.detector == "detector/1.0"
+        assert job.get_appropriate_service() == Service.ANALYSIS
+        assert job.model_dump(mode="json", by_alias=True, exclude_none=True)["specifications"] == j["specifications"]
+
     def test_validation_unsupported_job_type_raises(self):
         j = self.j_base.copy()
         j["specifications"] = {"inputs": {}, "outputs": {}}
@@ -463,6 +491,158 @@ class TestJobValidator:
         }
         job = Job(**j)
         assert isinstance(job.specifications, MeshSamplingSpecifications)
+
+    def test_validation_mesh_optimization(self):
+        j = self.j_base.copy()
+        j["type"] = "MeshOptimization"
+        j["specifications"] = {
+            "inputs": {"meshes": ["mId"]},
+            "output": "outId",
+            "options": {"outputFormat": "3DTiles_1.1", "outputCrs": "EPSG:4978"},
+        }
+        job = Job(**j)
+        assert isinstance(job.specifications, MeshOptimizationSpecifications)
+        assert job.model_dump(mode="json", by_alias=True)["specifications"] == j["specifications"]
+
+    @pytest.mark.parametrize("options, serialized_options", [
+        (None, None),
+        ({"outputCrs": "EPSG:4978"}, {"outputFormat": None, "outputCrs": "EPSG:4978"}),
+        ({"outputFormat": "3DTiles_1.1", "outputCrs": "EPSG:4978"},
+         {"outputFormat": "3DTiles_1.1", "outputCrs": "EPSG:4978"}),
+    ])
+    def test_create_mesh_optimization_uses_correct_specifications(self, options, serialized_options):
+        j = JobCreate(type=JobType.MESH_OPTIMIZATION, iTwinId="itwin",
+                      specifications={"inputs": {"meshes": ["mesh"]}, "options": options})
+        assert isinstance(j.specifications, MeshOptimizationSpecificationsCreate)
+        assert j.get_appropriate_service() == Service.CONVERSION
+        data = j.model_dump(mode="json", by_alias=True)
+        assert data["specifications"] == {"inputs": {"meshes": ["mesh"]}, "options": serialized_options}
+
+    def test_create_mesh_optimization_rejects_mesh_sampling_format(self):
+        with pytest.raises(ValidationError):
+            JobCreate(type=JobType.MESH_OPTIMIZATION, iTwinId="itwin", specifications={
+                "inputs": {"meshes": ["mesh"]}, "options": {"outputFormat": "3DTilesGLBC"}
+            })
+
+    CREATE_SPECIFICATIONS_BY_TYPE = {
+        JobType.CALIBRATION: (job_module.CalibrationSpecificationsCreate,
+                              {"inputs": {"scene": "scene"}, "outputs": ["scene"]}),
+        JobType.CHANGE_DETECTION: (job_module.ChangeDetectionSpecificationsCreate,
+                                   {"inputs": {"model3DA": "a", "model3DB": "b"}, "outputs": ["segmentation3DA"]}),
+        JobType.CONSTRAINTS: (job_module.ConstraintsSpecificationsCreate,
+                              {"inputs": {"modelingReference": "reference"}, "outputs": ["addedConstraintsInfo"]}),
+        JobType.EVAL_O2D: (job_module.EvalO2DSpecificationsCreate,
+                           {"inputs": {"reference": "reference", "prediction": "prediction"},
+                            "outputs": ["objects2D"]}),
+        JobType.EVAL_O3D: (job_module.EvalO3DSpecificationsCreate,
+                           {"inputs": {"reference": "reference", "prediction": "prediction"},
+                            "outputs": ["objects3D"]}),
+        JobType.EVAL_S2D: (job_module.EvalS2DSpecificationsCreate,
+                           {"inputs": {"reference": "reference", "prediction": "prediction"},
+                            "outputs": ["segmentation2D"]}),
+        JobType.EVAL_S3D: (job_module.EvalS3DSpecificationsCreate,
+                           {"inputs": {"reference": "reference", "prediction": "prediction"},
+                            "outputs": ["segmentation3D"]}),
+        JobType.EVAL_SORTHO: (job_module.EvalSOrthoSpecificationsCreate,
+                              {"inputs": {"reference": "reference", "prediction": "prediction"},
+                               "outputs": ["segmentation2D"]}),
+        JobType.FILL_IMAGE_PROPERTIES: (job_module.FillImagePropertiesSpecificationsCreate,
+                                        {"inputs": {"imageCollections": ["images"]}, "outputs": ["scene"]}),
+        JobType.GAUSSIAN_SPLATS: (job_module.GaussianSplatsSpecificationsCreate,
+                                  {"inputs": {"scene": "scene"}, "outputs": ["splats"]}),
+        JobType.IMPORT_POINT_CLOUD: (job_module.ImportPCSpecificationsCreate,
+                                     {"inputs": {"scene": "scene"}, "outputs": ["scanCollection"]}),
+        JobType.OBJECTS_2D: (job_module.Objects2DSpecificationsCreate,
+                             {"inputs": {"photos": "photos"}, "outputs": ["objects2D"]}),
+        JobType.PRODUCTION: (job_module.ProductionSpecificationsCreate,
+                             {"inputs": {"scene": "scene", "modelingReference": "reference"},
+                              "outputs": {"exports": [{"format": "LAS"}]}}),
+        JobType.RECONSTRUCTION: (job_module.ReconstructionSpecificationsCreate,
+                                 {"inputs": {"scene": "scene"}, "outputs": {"exports": [{"format": "LAS"}]}}),
+        JobType.SEGMENTATION_2D: (job_module.Segmentation2DSpecificationsCreate,
+                                  {"inputs": {"photos": "photos"}, "outputs": ["segmentation2D"]}),
+        JobType.SEGMENTATION_3D: (job_module.Segmentation3DSpecificationsCreate,
+                                  {"inputs": {"model3D": "model"}, "outputs": ["segmentation3D"]}),
+        JobType.SEGMENTATION_ORTHOPHOTO: (job_module.SegmentationOrthophotoSpecificationsCreate,
+                                          {"inputs": {"orthophoto": "ortho",
+                                                      "orthophotoSegmentationDetector": "detector"},
+                                           "outputs": ["segmentation2D"]}),
+        JobType.TILING: (job_module.TilingSpecificationsCreate,
+                         {"inputs": {"scene": "scene"}, "outputs": ["modelingReference"]}),
+        JobType.TOUCH_UP_IMPORT: (job_module.TouchUpImportSpecificationsCreate,
+                                  {"inputs": {"modelingReference": "reference", "touchUpData": "data"},
+                                   "outputs": ["importInfo"]}),
+        JobType.TOUCH_UP_EXPORT: (job_module.TouchUpExportSpecificationsCreate,
+                                  {"inputs": {"modelingReference": "reference"}, "outputs": ["touchUpData"]}),
+        JobType.WATER_CONSTRAINTS: (job_module.WaterConstraintsSpecificationsCreate,
+                                    {"inputs": {"modelingReference": "reference", "scene": "scene"},
+                                     "outputs": ["constraints"]}),
+        JobType.TRAINING_O2D: (job_module.TrainingO2DSpecificationsCreate,
+                               {"inputs": {"objects2Ds": ["objects"], "detectorName": "detector"},
+                                "outputs": ["detector"]}),
+        JobType.TRAINING_S3D: (job_module.TrainingS3DSpecificationsCreate,
+                               {"inputs": {"segmentations3D": ["segmentation"], "detectorName": "detector"},
+                                "outputs": ["detector"]}),
+        JobType.CLEARANCE_CHECKER: (job_module.ClearanceCheckerSpecificationsCreate,
+                                    {"inputs": {"model3D": "model", "footprints": "footprints"},
+                                     "outputs": ["clearance"]}),
+        JobType.CLEARANCE_FOOTPRINT: (job_module.ClearanceFootprintSpecificationsCreate,
+                                      {"inputs": {"segmentation3D": "segmentation", "objects3D": "objects"},
+                                       "outputs": ["footprints"]}),
+        JobType.POINT_CLOUD_CONVERSION: (job_module.PointCloudConversionSpecificationsCreate,
+                                         {"inputs": {"pointCloud": "point_cloud"}}),
+        JobType.POINT_CLOUD_OPTIMIZATION: (job_module.PCOptimizationSpecificationsCreate,
+                                           {"inputs": {"pointClouds": ["point_cloud"]}}),
+        JobType.MESH_SAMPLING: (job_module.MeshSamplingSpecificationsCreate,
+                                {"inputs": {"meshes": ["mesh"]}, "options": {"outputFormat": "3DTilesGLBC"}}),
+        JobType.MESH_OPTIMIZATION: (job_module.MeshOptimizationSpecificationsCreate,
+                                    {"inputs": {"meshes": ["mesh"]}}),
+        JobType.TILE_MAP_OPTIMIZATION: (job_module.TileMapOptimizationSpecificationsCreate,
+                                        {"inputs": {"tileMaps": ["tile_map"]}}),
+        JobType.VECTOR_OPTIMIZATION: (job_module.VectorOptimizationSpecificationsCreate,
+                                      {"inputs": {"vectors": ["vector"]}}),
+    }
+
+    def test_create_specifications_cover_all_job_types(self):
+        assert set(self.CREATE_SPECIFICATIONS_BY_TYPE) == set(JobType)
+        assert set(job_module._CREATE_SPECIFICATION_MODELS) == set(JobType)
+
+    @pytest.mark.parametrize("as_model", [False, True], ids=["dict", "model"])
+    @pytest.mark.parametrize(
+        "job_type, model, specifications",
+        [(job_type, model, specs) for job_type, (model, specs) in CREATE_SPECIFICATIONS_BY_TYPE.items()],
+        ids=lambda value: value.value if isinstance(value, JobType) else None,
+    )
+    def test_create_validates_specifications_by_job_type(self, job_type, model, specifications, as_model):
+        value = model.model_validate(specifications) if as_model else specifications
+        job = JobCreate(type=job_type, iTwinId="itwin", specifications=value)
+        assert type(job.specifications) is model
+        if as_model:
+            assert job.specifications is value
+        restored = JobCreate.model_validate_json(job.model_dump_json(by_alias=True))
+        assert type(restored.specifications) is model
+        assert restored.specifications == job.specifications
+
+    @pytest.mark.parametrize("as_model", [False, True], ids=["dict", "model"])
+    @pytest.mark.parametrize("job_type", [
+        JobType.CALIBRATION, JobType.POINT_CLOUD_OPTIMIZATION, JobType.MESH_OPTIMIZATION, JobType.TRAINING_O2D,
+    ])
+    def test_create_rejects_specifications_for_another_job_type(self, as_model, job_type):
+        specifications = {"inputs": {"pointCloud": "point_cloud"}}
+        if as_model:
+            specifications = job_module.PointCloudConversionSpecificationsCreate(**specifications)
+        with pytest.raises(ValidationError) as exc_info:
+            JobCreate(type=job_type, iTwinId="itwin", specifications=specifications)
+        assert exc_info.value.errors()[0]["loc"][0] == "specifications"
+
+    @pytest.mark.parametrize("job_type", [None, "UnsupportedJobType"])
+    def test_create_rejects_missing_or_invalid_job_type(self, job_type):
+        payload = {"iTwinId": "itwin", "specifications": {"inputs": {"meshes": ["mesh"]}}}
+        if job_type is not None:
+            payload["type"] = job_type
+        with pytest.raises(ValidationError) as exc_info:
+            JobCreate.model_validate(payload)
+        assert [error["loc"] for error in exc_info.value.errors()] == [("type",)]
 
     def test_validation_tm_optim(self):
         j = self.j_base.copy()
