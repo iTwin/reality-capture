@@ -272,23 +272,20 @@ export class _DataHandlerCore {
   static async _listMatchingBlobs(
     client: ContainerClient,
     src: string,
-    options?: TransferOptions,
+    abortSignal?: AbortSignal,
   ): Promise<Array<[string, number]>> {
-    if (options?.abortSignal?.aborted) {
+    if (abortSignal?.aborted) {
       throw new Error("Download interrupted by callback function");
     }
-    const listOptions = src || options?.abortSignal
+    const listOptions = src || abortSignal
       ? {
         ...(src ? { prefix: src } : {}),
-        ...(options?.abortSignal ? { abortSignal: options.abortSignal } : {}),
+        ...(abortSignal ? { abortSignal } : {}),
       }
       : undefined;
     const blobs: Array<[string, number]> = [];
     for await (const blob of client.listBlobsFlat(listOptions)) {
-      if (
-        _DataHandlerCore._matchesPrefix(blob.name, src) &&
-        (!options?.filter || options.filter(blob.name))
-      ) {
+      if (_DataHandlerCore._matchesPrefix(blob.name, src)) {
         blobs.push([blob.name, blob.properties.contentLength || 0]);
       }
     }
@@ -354,6 +351,9 @@ export class _DataHandlerCore {
         (item) => worker(item, tracker, concurrency),
         tracker.abortController,
       );
+      if (tracker.interrupted) {
+        throw new Error(interruptMessage);
+      }
       return new Response(200, null, null);
     } catch (err: any) {
       if (tracker.interrupted || err?.message === interruptMessage) {
@@ -382,6 +382,7 @@ export class _DataHandlerCore {
     refreshUrl?: () => Promise<string>,
   ): Promise<Response<null>> {
     const resolved: Array<{ blobName: string; size: number; input: UploadBlobInput }> = [];
+    const seenNames = new Set<string>();
     for (const input of blobs) {
       const blobName = _DataHandlerCore._joinBlobPath(dst, input.name);
       if (!blobName) {
@@ -391,6 +392,14 @@ export class _DataHandlerCore {
           null,
         );
       }
+      if (seenNames.has(blobName)) {
+        return new Response<null>(
+          400,
+          { error: { code: "InvalidBlobName", message: `Duplicate blob name: ${blobName}` } },
+          null,
+        );
+      }
+      seenNames.add(blobName);
       resolved.push({ blobName, size: _DataHandlerCore._getBlobDataSize(input.data), input });
     }
 
@@ -436,7 +445,24 @@ export class _DataHandlerCore {
     const clientManager = _DataHandlerCore._createClientManager(containerUrl, refreshUrl);
     let blobs: Array<[string, number]>;
     try {
-      blobs = await _DataHandlerCore._listMatchingBlobs(clientManager.getClient(), src, options);
+      const client = clientManager.getClient();
+      try {
+        blobs = await _DataHandlerCore._listMatchingBlobs(client, src, options?.abortSignal);
+      } catch (err) {
+        if (!options?.abortSignal?.aborted && _DataHandlerCore._isAuthError(err)) {
+          const refreshed = await clientManager.refreshClient(client);
+          if (refreshed) {
+            blobs = await _DataHandlerCore._listMatchingBlobs(refreshed, src, options?.abortSignal);
+          } else {
+            throw err;
+          }
+        } else {
+          throw err;
+        }
+      }
+      if (options?.filter) {
+        blobs = blobs.filter(([name]) => options.filter!(name));
+      }
     } catch (err: any) {
       if (options?.abortSignal?.aborted || err?.message === "Download interrupted by callback function") {
         return new Response(
@@ -460,6 +486,7 @@ export class _DataHandlerCore {
       async ([blobName, blobSize], tracker) => {
         const relName = _DataHandlerCore._getRelativeBlobName(blobName, src);
         const blobTracker = tracker.createBlobTracker();
+        let body!: Blob;
         await _DataHandlerCore._withAuthRetry(
           clientManager,
           tracker,
@@ -471,12 +498,12 @@ export class _DataHandlerCore {
               maxRetryRequests: 10,
               onProgress: blobTracker.onProgress,
             });
-            const body = await _DataHandlerCore._downloadResponseToBlob(response);
+            body = await _DataHandlerCore._downloadResponseToBlob(response);
             blobTracker.checkFinished("Download aborted");
-            await onBlob(relName, body);
-            blobTracker.finish(blobSize);
           },
         );
+        await onBlob(relName, body);
+        blobTracker.finish(blobSize);
       },
       options?.abortSignal,
     );

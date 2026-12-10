@@ -85,16 +85,24 @@ describe("DataHandler.uploadBlobs (browser & universal)", function () {
     expect(progressValues[progressValues.length - 1]).to.equal(100);
   });
 
-  it("returns 400 InvalidBlobName when a blob name resolves to empty", async function () {
+  it("returns 400 InvalidBlobName when a blob name is empty or collides after normalization", async function () {
     const handler = new BucketDataHandler(makeAuthClient());
     sinon.stub(RealityCaptureService.prototype, "getBucket").resolves(makeBucketResponse());
+    const getBlockBlobClient = sinon.stub(ContainerClient.prototype, "getBlockBlobClient");
 
-    const res = await handler.uploadBlobs("itwin-id", [
+    const emptyNameRes = await handler.uploadBlobs("itwin-id", [
       { name: "///", data: new Uint8Array(1) },
     ]);
+    expect(emptyNameRes.status_code).to.equal(400);
+    expect(emptyNameRes.error?.error.code).to.equal("InvalidBlobName");
 
-    expect(res.status_code).to.equal(400);
-    expect(res.error?.error.code).to.equal("InvalidBlobName");
+    const dupRes = await handler.uploadBlobs("itwin-id", [
+      { name: "sub\\a.txt", data: new Uint8Array(1) },
+      { name: "sub/a.txt", data: new Uint8Array(2) },
+    ]);
+    expect(dupRes.status_code).to.equal(400);
+    expect(dupRes.error?.error.code).to.equal("InvalidBlobName");
+    expect(getBlockBlobClient.called).to.equal(false);
   });
 
   it("handles empty blob list and 0-byte blobs without onProgress firing", async function () {
@@ -440,5 +448,59 @@ describe("DataHandler.downloadBlobs (browser & universal)", function () {
       new Response(403, { error: { code: "Forbidden", message: "Denied" } }, null),
     );
     expect((await rdFailHandler.downloadBlobs("rd-id", () => undefined)).status_code).to.equal(403);
+  });
+
+  it("retries listing on 403, keeps onBlob outside auth retry, and honors abort during final onBlob", async function () {
+    const handler = new BucketDataHandler(makeAuthClient());
+    const getBucket = sinon.stub(RealityCaptureService.prototype, "getBucket");
+    getBucket.onFirstCall().resolves(makeBucketResponse("https://example.test/container?sas=old"));
+    getBucket.onSecondCall().resolves(makeBucketResponse("https://example.test/container?sas=fresh"));
+
+    sinon.stub(ContainerClient.prototype, "listBlobsFlat").callsFake(function (
+      this: ContainerClient,
+    ) {
+      if (this.url.includes("sas=old")) {
+        return {
+          async *[Symbol.asyncIterator]() {
+            yield { name: "partial.bin", properties: { contentLength: 1 } };
+            const err: any = new Error("Forbidden");
+            err.statusCode = 403;
+            throw err;
+          },
+        } as any;
+      }
+      return makeBlobIterator([{ name: "final.bin", size: 4 }]) as any;
+    });
+
+    const downloadSpy = sinon.stub().resolves({ blobBody: Promise.resolve(new Blob(["data"])) });
+    sinon.stub(ContainerClient.prototype, "getBlobClient").returns({ download: downloadSpy } as any);
+
+    // 1. Consumer onBlob throws 403 -> must NOT refresh SAS or re-invoke onBlob
+    let onBlobCalls = 0;
+    const cbErrRes = await handler.downloadBlobs("itwin-id", async () => {
+      onBlobCalls++;
+      const err: any = new Error("Downstream 403");
+      err.statusCode = 403;
+      throw err;
+    });
+    expect(cbErrRes.status_code).to.equal(500);
+    expect(getBucket.callCount).to.equal(2); // 1 initial + 1 listing refresh only
+    expect(downloadSpy.callCount).to.equal(1);
+    expect(onBlobCalls).to.equal(1);
+
+    // 2. Abort fired while final onBlob is pending -> must return 499 even if onBlob resolves
+    getBucket.resetHistory();
+    getBucket.resolves(makeBucketResponse("https://example.test/container?sas=fresh"));
+    const abortController = new AbortController();
+    const abortRes = await handler.downloadBlobs(
+      "itwin-id",
+      async () => {
+        abortController.abort();
+      },
+      "",
+      { abortSignal: abortController.signal },
+    );
+    expect(abortRes.status_code).to.equal(499);
+    expect(abortRes.error?.error.code).to.equal("DownloadInterrupted");
   });
 });
