@@ -192,7 +192,7 @@ class Job(BaseModel):
                         PointCloudConversionSpecifications, PCOptimizationSpecifications,
                         MeshSamplingSpecifications, MeshOptimizationSpecifications, TileMapOptimizationSpecifications,
                         VectorOptimizationSpecifications, # ContextSceneTilerSpecifications,
-                        TrainingO2DSpecifications, TrainingS3DSpecifications] = (Field(description="Specifications aligned with the job type.")
+                        TrainingO2DSpecifications, TrainingS3DSpecifications] = Field(description="Specifications aligned with the job type.")
 
 
     @field_validator("specifications", mode="plain")
