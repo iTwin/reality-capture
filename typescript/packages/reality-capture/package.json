@@ -8,20 +8,25 @@
   "exports": {
     ".": {
       "browser": {
-        "import": "./lib/esm/index.web.js",
         "types": "./lib/esm/index.web.d.ts",
+        "import": "./lib/esm/index.web.js",
         "default": "./lib/esm/index.web.js"
       },
       "node": {
-        "import": "./lib/cjs/index.node.js",
         "types": "./lib/cjs/index.node.d.ts",
+        "import": "./lib/cjs/index.node.js",
         "default": "./lib/cjs/index.node.js"
       },
       "default": {
-        "import": "./lib/cjs/index.node.js",
-        "types": "./lib/cjs/index.node.d.ts",
-        "default": "./lib/cjs/index.node.js"
+        "types": "./lib/esm/index.web.d.ts",
+        "import": "./lib/esm/index.web.js",
+        "default": "./lib/esm/index.web.js"
       }
+    },
+    "./web": {
+      "types": "./lib/esm/index.web.d.ts",
+      "import": "./lib/esm/index.web.js",
+      "default": "./lib/esm/index.web.js"
     }
   },
   "scripts": {

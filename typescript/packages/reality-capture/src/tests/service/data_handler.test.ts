@@ -5,7 +5,7 @@ import { ContainerClient } from "@azure/storage-blob";
 import { expect } from "chai";
 import sinon from "sinon";
 import type { AuthorizationClient } from "../../service/auth";
-import { BucketDataHandler, RealityDataHandler } from "../../service/data_handler";
+import { BucketDataHandler, RealityDataHandler } from "../../service/data_handler.node";
 import { Response } from "../../service/response";
 import { RealityCaptureService } from "../../service/service";
 
