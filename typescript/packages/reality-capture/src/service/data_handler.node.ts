@@ -5,11 +5,14 @@ import {
   _DataHandlerCore,
   BucketDataHandler as BaseBucketDataHandler,
   RealityDataHandler as BaseRealityDataHandler,
+  type BlobUploadData,
   type ProgressHook,
+  type TransferOptions,
+  type UploadBlobInput,
 } from "./data_handler.base";
 import { Response } from "./response";
 
-export type { ProgressHook };
+export type { BlobUploadData, ProgressHook, TransferOptions, UploadBlobInput };
 
 class _NodeDataHandler {
   static _validateSourcePath(src: string): Response<null> | null {
@@ -147,49 +150,11 @@ class _NodeDataHandler {
     progressHook: ProgressHook,
   ): Promise<Response<null>> {
     const client = _DataHandlerCore._createContainerClient(containerUrl);
-    const blobs: Array<[string, number]> = [];
-    const listOptions = src ? { prefix: src } : undefined;
-    for await (const blob of client.listBlobsFlat(listOptions)) {
-      if (_DataHandlerCore._matchesPrefix(blob.name, src))
-        blobs.push([blob.name, blob.properties.contentLength || 0]);
-    }
-    const totalSize = blobs.reduce((acc, [, size]) => acc + size, 0);
-    const tracker = _DataHandlerCore._createTransferTracker(
-      totalSize,
-      progressHook,
-      "Download interrupted by callback function",
-    );
-
-    const downloadBlob = async (blobEntry: [string, number, string]) => {
-      const [blobName, blobSize, filePath] = blobEntry;
-      const blobClient = client.getBlobClient(blobName);
-      const blobTracker = tracker.createBlobTracker();
-      const downloadDir = path.dirname(filePath);
-      fs.mkdirSync(downloadDir, { recursive: true });
-      const tempPath = path.join(downloadDir, `.${crypto.randomUUID()}.tmp`);
-      try {
-        await blobClient.downloadToFile(tempPath, 0, undefined, {
-          abortSignal: tracker.abortController.signal,
-          maxRetryRequests: 10,
-          onProgress: blobTracker.onProgress,
-        });
-        blobTracker.checkFinished("Download aborted");
-        fs.renameSync(tempPath, filePath);
-      } catch (err) {
-        try {
-          fs.rmSync(tempPath, { force: true });
-        } catch {
-          // Ignore cleanup errors to preserve the primary download error
-        }
-        throw err;
-      }
-      blobTracker.finish(blobSize);
-    };
-
+    const blobs = await _DataHandlerCore._listMatchingBlobs(client, src);
+    const resolvedBlobs: Array<[string, number, string]> = [];
     try {
       const baseDir = _NodeDataHandler._resolveExistingRealpath(dst);
       const checkedPaths = new Set<string>();
-      const resolvedBlobs: Array<[string, number, string]> = [];
       const seenDestinations = new Set<string>();
       for (const [blobName, blobSize] of blobs) {
         const relPath =
@@ -205,34 +170,43 @@ class _NodeDataHandler {
         seenDestinations.add(destKey);
         resolvedBlobs.push([blobName, blobSize, filePath]);
       }
-
-      const concurrency = _DataHandlerCore._getConcurrency(blobs.map(([, size]) => size));
-      await _DataHandlerCore._runWithConcurrency(
-        resolvedBlobs,
-        concurrency,
-        downloadBlob,
-        tracker.abortController,
-      );
     } catch (err: any) {
-      if (tracker.interrupted || err.message === "Download interrupted by callback function") {
-        const de = {
-          error: {
-            code: "DownloadInterrupted",
-            message: "Download was interrupted by user.",
-          },
-        };
-        return new Response(499, de, null);
-      } else {
-        const de = {
-          error: {
-            code: "DownloadFailure",
-            message: `Download failed: ${err}.`,
-          },
-        };
-        return new Response(500, de, null);
-      }
+      return new Response(
+        500,
+        { error: { code: "DownloadFailure", message: `Download failed: ${err}.` } },
+        null,
+      );
     }
-    return new Response(200, null, null);
+
+    return _DataHandlerCore._runTransfer(
+      resolvedBlobs,
+      blobs.map(([, size]) => size),
+      progressHook,
+      "Download",
+      async ([blobName, blobSize, filePath], tracker) => {
+        const blobTracker = tracker.createBlobTracker();
+        const downloadDir = path.dirname(filePath);
+        fs.mkdirSync(downloadDir, { recursive: true });
+        const tempPath = path.join(downloadDir, `.${crypto.randomUUID()}.tmp`);
+        try {
+          await client.getBlobClient(blobName).downloadToFile(tempPath, 0, undefined, {
+            abortSignal: tracker.abortController.signal,
+            maxRetryRequests: 10,
+            onProgress: blobTracker.onProgress,
+          });
+          blobTracker.checkFinished("Download aborted");
+          fs.renameSync(tempPath, filePath);
+        } catch (err) {
+          try {
+            fs.rmSync(tempPath, { force: true });
+          } catch {
+            // Ignore cleanup errors to preserve the primary download error
+          }
+          throw err;
+        }
+        blobTracker.finish(blobSize);
+      },
+    );
   }
 
   static async uploadData(
@@ -245,57 +219,29 @@ class _NodeDataHandler {
     if (validationError) return validationError;
     const isDirectory = fs.lstatSync(src).isDirectory();
     const files = _NodeDataHandler._getFilesAndSizes(src);
-    const concurrency = _DataHandlerCore._getConcurrency(files.map(([, size]) => size));
-    const blockConcurrency = _DataHandlerCore._getBlockConcurrency(concurrency);
-    const totalSize = files.reduce((acc, [, size]) => acc + size, 0);
-    const tracker = _DataHandlerCore._createTransferTracker(
-      totalSize,
-      progressHook,
-      "Upload interrupted by callback function",
-    );
     const client = _DataHandlerCore._createContainerClient(containerUrl);
 
-    const uploadFile = async (fileTuple: [string, number]) => {
-      const [fileName, fileSize] = fileTuple;
-      const filePath = isDirectory ? path.join(src, fileName) : src;
-      const blockBlobClient = client.getBlockBlobClient(
-        path.posix.join(realityDataDst, fileName),
-      );
-      const blobTracker = tracker.createBlobTracker();
-      await blockBlobClient.uploadFile(filePath, {
-        abortSignal: tracker.abortController.signal,
-        concurrency: blockConcurrency,
-        onProgress: blobTracker.onProgress,
-        blobHTTPHeaders: { blobContentType: "application/octet-stream" },
-      });
-      blobTracker.checkFinished();
-      blobTracker.finish(fileSize);
-    };
-
-    try {
-      await _DataHandlerCore._runWithConcurrency(
-        files,
-        concurrency,
-        uploadFile,
-        tracker.abortController,
-      );
-    } catch (err: any) {
-      if (tracker.interrupted || err.message === "Upload interrupted by callback function") {
-        const de = {
-          error: {
-            code: "UploadInterrupted",
-            message: "Upload was interrupted by user.",
-          },
-        };
-        return new Response(499, de, null);
-      } else {
-        const de = {
-          error: { code: "UploadFailure", message: `Upload failed: ${err}.` },
-        };
-        return new Response(500, de, null);
-      }
-    }
-    return new Response(200, null, null);
+    return _DataHandlerCore._runTransfer(
+      files,
+      files.map(([, size]) => size),
+      progressHook,
+      "Upload",
+      async ([fileName, fileSize], tracker, concurrency) => {
+        const filePath = isDirectory ? path.join(src, fileName) : src;
+        const blockBlobClient = client.getBlockBlobClient(
+          path.posix.join(realityDataDst, fileName),
+        );
+        const blobTracker = tracker.createBlobTracker();
+        await blockBlobClient.uploadFile(filePath, {
+          abortSignal: tracker.abortController.signal,
+          concurrency: _DataHandlerCore._getBlockConcurrency(concurrency),
+          onProgress: blobTracker.onProgress,
+          blobHTTPHeaders: { blobContentType: "application/octet-stream" },
+        });
+        blobTracker.checkFinished();
+        blobTracker.finish(fileSize);
+      },
+    );
   }
 }
 
