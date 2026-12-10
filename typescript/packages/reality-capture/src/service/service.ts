@@ -21,6 +21,7 @@ import {
 } from "./job";
 import { DetailedErrorResponse, DetailedError } from "./error";
 import { ContainerDetails, Prefer, RealityData, RealityDataCreate, RealityDataFilter, realityDataFilterAsParams, RealityDatas, RealityDataUpdate } from "./reality_data";
+import packageJson from "../../package.json";
 
 export class RealityCaptureService {
   private _authorizationClient: AuthorizationClient;
@@ -51,7 +52,7 @@ export class RealityCaptureService {
     return {
       Authorization: await this._authorizationClient.getAccessToken(),
       "User-Agent":
-        "Reality Capture TypeScript SDK/" + this._additionalUserAgent,
+        `Reality Capture TypeScript SDK/${packageJson.version}${this._additionalUserAgent}`,
       "Content-type": "application/json",
       Accept: `application/vnd.bentley.itwin-platform.${version}+json`,
     };
