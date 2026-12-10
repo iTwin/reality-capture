@@ -73,14 +73,6 @@ export class _DataHandlerCore {
     return blobName === src || blobName.startsWith(`${src}/`);
   }
 
-  static _joinBlobPath(prefix: string, name: string): string {
-    const cleanPrefix = prefix.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
-    const cleanName = name.replace(/\\/g, "/").replace(/^\/+/, "");
-    if (!cleanPrefix) return cleanName;
-    if (!cleanName) return cleanPrefix;
-    return `${cleanPrefix}/${cleanName}`;
-  }
-
   static _createContainerClient(containerUrl: string): ContainerClient {
     return new ContainerClient(containerUrl, undefined, {
       retryOptions: {

@@ -259,7 +259,7 @@ class _NodeDataHandler {
       const [fileName, fileSize] = fileTuple;
       const filePath = isDirectory ? path.join(src, fileName) : src;
       const blockBlobClient = client.getBlockBlobClient(
-        _DataHandlerCore._joinBlobPath(realityDataDst, fileName),
+        path.posix.join(realityDataDst, fileName),
       );
       const blobTracker = tracker.createBlobTracker();
       await blockBlobClient.uploadFile(filePath, {
