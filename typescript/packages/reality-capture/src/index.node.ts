@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 export * from "./service/bucket";
-export * from "./service/data_handler";
+export { BucketDataHandler, RealityDataHandler, type ProgressHook } from "./service/data_handler.node";
 export * from "./service/detectors";
 export * from "./service/error";
 export * from "./service/files";
