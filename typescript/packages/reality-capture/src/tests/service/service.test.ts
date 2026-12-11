@@ -7,9 +7,22 @@ import { JobCreate, JobType, Service } from "../../service/job";
 import { DetectorBase, DetectorExport, DetectorType, DetectorUpdate, DetectorVersionCreate } from "../../service/detectors";
 import { Access, Prefer, RealityDataFilter, Type } from "../../service/reality_data";
 import { mockFetchResponse } from "./test_helpers";
+import packageJson from "../../../package.json";
 
 
 describe("RealityCaptureService tests", function () {
+  it("should include the SDK version and optional user agent in headers", async () => {
+    const getAccessTokenStub = sinon.stub().resolves("fake-token");
+    const mockAuthClient = { getAccessToken: getAccessTokenStub } as AuthorizationClient;
+    const service = new RealityCaptureService(mockAuthClient);
+    const customService = new RealityCaptureService(mockAuthClient, { user_agent: "custom-agent" });
+
+    expect((await (service as any)._getHeader("v2"))["User-Agent"])
+      .to.equal(`Reality Capture TypeScript SDK/${packageJson.version}`);
+    expect((await (customService as any)._getHeader("v2"))["User-Agent"])
+      .to.equal(`Reality Capture TypeScript SDK/${packageJson.version} custom-agent`);
+  });
+
   it("should validate RealityCaptureService urls based on environment", async () => {
     const getAccessTokenStub = sinon.stub().resolves("fake-token");
     const mockAuthClient = { getAccessToken: getAccessTokenStub } as AuthorizationClient;
