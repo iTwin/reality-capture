@@ -9,6 +9,7 @@ from reality_capture.specifications.change_detection import ChangeDetectionSpeci
 from reality_capture.specifications.constraints import ConstraintsSpecifications
 from reality_capture.specifications.fill_image_properties import FillImagePropertiesSpecifications
 from reality_capture.specifications.import_point_cloud import ImportPCSpecifications
+from reality_capture.specifications.mesh_optimization import MeshOptimizationSpecifications
 from reality_capture.specifications.objects2d import Objects2DSpecifications
 from reality_capture.specifications.production import ProductionSpecifications
 from reality_capture.specifications.reconstruction import ReconstructionSpecifications
@@ -68,7 +69,7 @@ class Job(BaseModel):
                           EvalO2DSpecifications, EvalO3DSpecifications,
                           EvalS2DSpecifications, EvalS3DSpecifications,
                           EvalSOrthoSpecifications, FillImagePropertiesSpecifications,
-                          GaussianSplatsSpecifications, ImportPCSpecifications,
+                          GaussianSplatsSpecifications, ImportPCSpecifications, MeshOptimizationSpecifications,
                           Objects2DSpecifications, ProductionSpecifications,
                           ReconstructionSpecifications, Segmentation2DSpecifications,
                           Segmentation3DSpecifications, SegmentationOrthophotoSpecifications,
@@ -106,6 +107,8 @@ class Job(BaseModel):
             specifications = GaussianSplatsSpecifications(**raw_dict)
         elif job_type == JobType.IMPORT_POINT_CLOUD:
             specifications = ImportPCSpecifications(**raw_dict)
+        elif job_type == JobType.MESH_OPTIMIZATION:
+            specifications = MeshOptimizationSpecifications(**raw_dict)
         elif job_type == JobType.OBJECTS_2D:
             specifications = Objects2DSpecifications(**raw_dict)
         elif job_type == JobType.PRODUCTION:

@@ -10,6 +10,7 @@ from reality_capture.specifications.eval_sortho import EvalSOrthoSpecifications
 from reality_capture.specifications.fill_image_properties import FillImagePropertiesSpecifications
 from reality_capture.specifications.gaussian_splats import GaussianSplatsSpecifications
 from reality_capture.specifications.import_point_cloud import ImportPCSpecifications
+from reality_capture.specifications.mesh_optimization import MeshOptimizationSpecifications
 from reality_capture.specifications.objects2d import Objects2DSpecifications
 from reality_capture.specifications.production import ProductionSpecifications
 from reality_capture.specifications.reconstruction import ReconstructionSpecifications
@@ -200,6 +201,21 @@ class TestOnPremJobValidator:
         }
         job = Job(**j)
         assert isinstance(job.specifications, ImportPCSpecifications)
+
+    @pytest.mark.parametrize("options", [None, {"outputFormat": "3DTiles_1.1", "outputCrs": "EPSG:4978"}])
+    def test_validation_mesh_optimization(self, options):
+        j = self.j_base.copy()
+        j["type"] = "MeshOptimization"
+        j["specifications"] = {
+            "inputs": {"meshes": ["input"]},
+            "output": "output",
+            "options": options,
+        }
+
+        job = Job(**j)
+
+        assert isinstance(job.specifications, MeshOptimizationSpecifications)
+        assert job.specifications.model_dump(mode="json", by_alias=True) == j["specifications"]
 
     def test_validation_o2d(self):
         j = self.j_base.copy()

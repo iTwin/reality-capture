@@ -27,6 +27,7 @@ from reality_capture.specifications.change_detection import ChangeDetectionSpeci
 from reality_capture.specifications.constraints import ConstraintsSpecifications
 from reality_capture.specifications.fill_image_properties import FillImagePropertiesSpecifications
 from reality_capture.specifications.import_point_cloud import ImportPCSpecifications
+from reality_capture.specifications.mesh_optimization import MeshOptimizationSpecifications
 from reality_capture.specifications.objects2d import Objects2DSpecifications
 from reality_capture.specifications.production import ProductionSpecifications
 from reality_capture.specifications.reconstruction import ReconstructionSpecifications
@@ -184,6 +185,7 @@ class JobManager(GenericManager):
         FillImagePropertiesSpecifications: JobType.FILL_IMAGE_PROPERTIES,
         GaussianSplatsSpecifications: JobType.GAUSSIAN_SPLATS,
         ImportPCSpecifications: JobType.IMPORT_POINT_CLOUD,
+        MeshOptimizationSpecifications: JobType.MESH_OPTIMIZATION,
         Objects2DSpecifications: JobType.OBJECTS_2D,
         ProductionSpecifications: JobType.PRODUCTION,
         ReconstructionSpecifications: JobType.RECONSTRUCTION,
@@ -459,7 +461,7 @@ class JobManager(GenericManager):
         EvalO2DSpecifications, EvalO3DSpecifications,
         EvalS2DSpecifications, EvalS3DSpecifications,
         EvalSOrthoSpecifications, FillImagePropertiesSpecifications,
-        GaussianSplatsSpecifications, ImportPCSpecifications,
+        GaussianSplatsSpecifications, ImportPCSpecifications, MeshOptimizationSpecifications,
         Objects2DSpecifications, ProductionSpecifications,
         ReconstructionSpecifications, Segmentation2DSpecifications,
         Segmentation3DSpecifications, SegmentationOrthophotoSpecifications,
