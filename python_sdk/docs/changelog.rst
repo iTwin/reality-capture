@@ -31,7 +31,7 @@ Features
 Bugfixes
 --------
 
-- Fix separators in blob names (`##397 <https://github.com/iTwin/reality-capture/pull/#397>`_)
+- Fix separators in blob names (`#397 <https://github.com/iTwin/reality-capture/pull/397>`_)
 
 
 ----
