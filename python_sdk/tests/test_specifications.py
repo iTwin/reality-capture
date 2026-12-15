@@ -53,7 +53,24 @@ class TestSpecifications:
             "outputFormat": "3DTiles_1.1",
         }
 
-        for unsupported in ("3DTiles_1.0", "3DTiles_2.0", "I3S_1.8"):
+        options = MeshOptimizationOptions(outputFormat=MeshOptimizationFormat.THREE_D_TILES_1_0)
+        assert options.model_dump(mode="json", by_alias=True, exclude_none=True) == {
+            "outputFormat": "3DTiles_1.0",
+        }
+
+        options = MeshOptimizationOptions(
+            outputFormat=MeshOptimizationFormat.I3S_1_9,
+            outputCrs="EPSG:32632",
+            reconstructFromLeaves=True,
+        )
+        assert options.reconstruct_from_leaves is True
+        assert options.model_dump(mode="json", by_alias=True, exclude_none=True) == {
+            "outputFormat": "I3S_1.9",
+            "outputCrs": "EPSG:32632",
+            "reconstructFromLeaves": True,
+        }
+
+        for unsupported in ("3DTiles_2.0", "I3S_1.8"):
             with pytest.raises(ValueError):
                 MeshOptimizationOptions(outputFormat=unsupported)
 
