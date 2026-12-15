@@ -14,9 +14,10 @@ must be projected and use meters. 3D Tiles inputs are not supported by the
 leaf-reconstruction workflow.
 
 When ``outputFormat`` is omitted or null, the intended execution default is
-``3DTiles_1.1``. When ``outputCrs`` is omitted or null, georeferenced 3MX,
-3SM and OBJ inputs exported to 3D Tiles use ECEF and local inputs retain local
-coordinates.
+``3DTiles_1.1``. Georeferenced 3D Tiles output only accepts ``EPSG:4978``
+(ECEF). If ``outputCrs`` is omitted or null, ECEF is selected with a warning;
+any other output CRS is rejected. Local inputs retain local coordinates when
+``outputCrs`` is omitted.
 For I3S, the CRS of the first input is used; specify ``outputCrs`` if that CRS
 is not projected in meters. Mixing local and georeferenced inputs without a
 known transformation is rejected.
