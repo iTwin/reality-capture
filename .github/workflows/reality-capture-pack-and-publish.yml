@@ -41,11 +41,9 @@ jobs:
         working-directory: ./typescript/packages/reality-capture
         run: pnpm install --frozen-lockfile=true
 
-      - name: Build
-        working-directory: ./typescript/packages/reality-capture
-        run: pnpm build
-
-      - name: Publish packages in npm
+      # Build happens inside this step, after the version bump / checkout, so that the published
+      # lib embeds the released SDK_VERSION and the build cannot dirty src/version.ts beforehand.
+      - name: Build and publish packages in npm
         working-directory: ./typescript/packages/reality-capture
         shell: pwsh
         run: |
@@ -55,6 +53,7 @@ jobs:
           if ("${{ inputs.prerelease }}" -eq "true") {
             # Snapshot release (x.y.z-dev-<datetime>) from pending changesets. Nothing is committed.
             pnpm version-bump-dev
+            pnpm build
             pnpm publish-packages-dev
           }
           else {
@@ -83,6 +82,7 @@ jobs:
                 throw "$branch has moved since $env:GITHUB_SHA. Start a new release run from the latest commit."
               }
             }
+            pnpm build
             # changeset publish skips versions that are already on npm.
             pnpm publish-packages
           }
