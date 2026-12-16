@@ -3,7 +3,7 @@ name: (RCPreRelease) Publish reality-capture Pre-Release
 on: workflow_dispatch
 
 jobs:
-  # Fail fast: without these secrets the pipeline would only fail at the publish step,
+  # Fail fast: without this secret the pipeline would only fail at the publish step,
   # after the whole test matrix has run.
   verify_credentials:
     runs-on: ubuntu-latest
@@ -11,14 +11,9 @@ jobs:
       - name: Verify release credentials
         env:
           HAS_GH_TOKEN: ${{ secrets.IMJS_ADMIN_GH_TOKEN != '' }}
-          HAS_NPM_TOKEN: ${{ secrets.NPMJS_PUBLISH_ITWIN != '' }}
         run: |
           if [ "$HAS_GH_TOKEN" != "true" ]; then
             echo "::error::The IMJS_ADMIN_GH_TOKEN secret is not configured. It is required to check out the repository."
-            exit 1
-          fi
-          if [ "$HAS_NPM_TOKEN" != "true" ]; then
-            echo "::error::The NPMJS_PUBLISH_ITWIN secret is not configured. It is required to publish to npm."
             exit 1
           fi
 
@@ -37,6 +32,9 @@ jobs:
 
   create_pre_release:
     needs: build_and_test_sdk
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/reality-capture-pack-and-publish.yml
     secrets: inherit
     with:

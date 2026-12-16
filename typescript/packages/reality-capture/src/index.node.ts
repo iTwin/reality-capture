@@ -4,7 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 export * from "./service/bucket";
-export * from "./service/data_handler";
+export {
+  BucketDataHandler,
+  RealityDataHandler,
+  type BlobUploadData,
+  type ProgressHook,
+  type TransferOptions,
+  type UploadBlobInput,
+} from "./service/data_handler.node";
 export * from "./service/detectors";
 export * from "./service/error";
 export * from "./service/files";
