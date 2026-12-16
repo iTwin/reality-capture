@@ -105,6 +105,18 @@ class TestDataHandler:
         mock_client_instance.upload_blob.assert_called_once()
         assert mock_client_instance.upload_blob.call_args.args[0] == "file.txt"
 
+    def test_resolve_download_path_rejects_empty_relative_path(self, tmp_path):
+        with pytest.raises(ValueError, match="Invalid download path outside destination directory"):
+            _DataHandler._resolve_download_path(str(tmp_path), "/")
+
+    def test_resolve_download_path_rejects_incomparable_paths(self, tmp_path):
+        with patch(
+            "reality_capture.service.data_handler.os.path.commonpath",
+            side_effect=ValueError("Paths don't have the same drive"),
+        ):
+            with pytest.raises(ValueError, match="Invalid download path outside destination directory"):
+                _DataHandler._resolve_download_path(str(tmp_path), "file.txt")
+
 
 class TestRealityDataHandler:
     def setup_method(self, _):

@@ -25,8 +25,7 @@ class _DataHandler:
 
     @staticmethod
     def _get_files_and_sizes(path: str) -> list[(str, int)]:
-        if not os.path.exists(path):
-            return []
+        # Caller must ensure path exists (validated by _validate_source_path)
         if os.path.islink(path):
                 return []
         if not os.path.isfile(path) and not os.path.isdir(path):
