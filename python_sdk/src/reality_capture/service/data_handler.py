@@ -250,6 +250,8 @@ class _DataHandler:
             return validation_error
         is_dir = os.path.isdir(src)
         files = _DataHandler._get_files_and_sizes(src)
+        if not files:
+            return Response(200, None, None)
         nb_threads = _DataHandler._get_nb_threads(files)
         blob_concurrency = _DataHandler._get_blob_concurrency(nb_threads)
         total_size = sum(size for _, size in files)

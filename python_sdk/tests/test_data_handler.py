@@ -47,14 +47,15 @@ def mock_container_client_default():
 class TestDataHandler:
     container_url = "https://example.blob.core.windows.net/container"
 
-    def test_upload_nonexistent_folder_succeeds_without_uploading(self, tmp_path, mock_container_client_default):
+    def test_upload_nonexistent_folder_returns_invalid_source_path(self, tmp_path, mock_container_client_default):
         mock_client_class, mock_client_instance = mock_container_client_default
         missing_folder = tmp_path / "missing"
 
         r = _DataHandler.upload_data(self.container_url, str(missing_folder), "", None)
 
-        assert not r.is_error()
-        assert r.get_response_status_code() == 200
+        assert r.is_error()
+        assert r.get_response_status_code() == 400
+        assert r.error.error.code == "InvalidSourcePath"
         mock_client_class.assert_not_called()
         mock_client_instance.upload_blob.assert_not_called()
 
