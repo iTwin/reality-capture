@@ -62,7 +62,8 @@ jobs:
             $branch = "${{ github.ref_name }}"
             git fetch --no-tags --depth=2 origin "refs/heads/$branch"
             $remoteHead = git rev-parse FETCH_HEAD
-            if ($remoteHead -eq $env:GITHUB_SHA) {
+            $pendingChangesets = Get-ChildItem .changeset -Filter *.md | Where-Object Name -ne "README.md"
+            if ($remoteHead -eq $env:GITHUB_SHA -and $pendingChangesets) {
               pnpm version-bump
               if (-not (git status --porcelain -- .)) { throw "No changeset to release" }
               $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
@@ -71,6 +72,20 @@ jobs:
               git commit -m "Version bump $tag [skip actions]"
               git tag $tag
               git push --atomic origin "HEAD:refs/heads/$branch" "refs/tags/$tag"
+            }
+            elseif ($remoteHead -eq $env:GITHUB_SHA) {
+              # No pending changeset: recover a release whose version commit and tag were pushed
+              # but which never reached npm. Publish from the tag, not from later commits.
+              $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+              $tag = "@itwin/reality-capture_v$version"
+              $PSNativeCommandUseErrorActionPreference = $false
+              $published = npm view "@itwin/reality-capture@$version" version 2>$null
+              $PSNativeCommandUseErrorActionPreference = $true
+              if ($published) { throw "No changeset to release ($version is already on npm)" }
+              if (-not (git ls-remote origin "refs/tags/$tag")) { throw "No changeset to release and $tag does not exist" }
+              git fetch --no-tags --depth=1 origin "refs/tags/${tag}"
+              git checkout --detach FETCH_HEAD
+              pnpm install --frozen-lockfile=true
             }
             else {
               # Retry of a run whose version commit was pushed but not (fully) published.
