@@ -54,6 +54,10 @@ dev = [
 "Reality Conversion Api reference" = "https://developer.bentley.com/apis/realityconversion/"
 "Reality Management Api reference" = "https://developer.bentley.com/apis/reality-management/"
 
+[tool.coverage.run]
+source = ["reality_capture", "docs"]
+omit = ["tests/*", "docs/conf.py"]
+
 [tool.towncrier]
 directory = "py_changes"
 filename = "docs/changelog.rst"

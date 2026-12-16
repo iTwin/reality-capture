@@ -44,6 +44,80 @@ def mock_container_client_default():
         yield mock_client, mock_instance
 
 
+class TestDataHandler:
+    container_url = "https://example.blob.core.windows.net/container"
+
+    def test_upload_nonexistent_folder_returns_invalid_source_path(self, tmp_path, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        missing_folder = tmp_path / "missing"
+
+        r = _DataHandler.upload_data(self.container_url, str(missing_folder), "", None)
+
+        assert r.is_error()
+        assert r.get_response_status_code() == 400
+        assert r.error.error.code == "InvalidSourcePath"
+        mock_client_class.assert_not_called()
+        mock_client_instance.upload_blob.assert_not_called()
+
+    def test_upload_symlink_succeeds_without_uploading(self, tmp_path, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        symlink = tmp_path / "symlink"
+        symlink.write_text("target", encoding="utf-8")
+
+        with patch("reality_capture.service.data_handler.os.path.islink", return_value=True):
+            r = _DataHandler.upload_data(self.container_url, str(symlink), "", None)
+
+        assert not r.is_error()
+        assert r.get_response_status_code() == 200
+        mock_client_class.assert_not_called()
+        mock_client_instance.upload_blob.assert_not_called()
+
+    def test_upload_unsupported_path_succeeds_without_uploading(self, tmp_path, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        unsupported_path = tmp_path / "unsupported"
+        unsupported_path.touch()
+
+        with patch("reality_capture.service.data_handler.os.path.isfile", return_value=False), \
+                patch("reality_capture.service.data_handler.os.path.isdir", return_value=False):
+            r = _DataHandler.upload_data(self.container_url, str(unsupported_path), "", None)
+
+        assert not r.is_error()
+        assert r.get_response_status_code() == 200
+        mock_client_class.assert_not_called()
+        mock_client_instance.upload_blob.assert_not_called()
+
+    def test_upload_folder_skips_symlink(self, tmp_path, mock_container_client_default):
+        mock_client_class, mock_client_instance = mock_container_client_default
+        file_path = tmp_path / "file.txt"
+        file_path.write_text("file", encoding="utf-8")
+        symlink_path = tmp_path / "symlink.txt"
+        symlink_path.write_text("target", encoding="utf-8")
+
+        def is_symlink(path):
+            return os.path.abspath(path) == os.path.abspath(symlink_path)
+
+        with patch("reality_capture.service.data_handler.os.path.islink", side_effect=is_symlink):
+            r = _DataHandler.upload_data(self.container_url, str(tmp_path), "", None)
+
+        assert not r.is_error()
+        assert r.get_response_status_code() == 200
+        mock_client_class.assert_called_once()
+        mock_client_instance.upload_blob.assert_called_once()
+        assert mock_client_instance.upload_blob.call_args.args[0] == "file.txt"
+
+    def test_resolve_download_path_rejects_empty_relative_path(self, tmp_path):
+        with pytest.raises(ValueError, match="Invalid download path outside destination directory"):
+            _DataHandler._resolve_download_path(str(tmp_path), "/")
+
+    def test_resolve_download_path_rejects_incomparable_paths(self, tmp_path):
+        with patch(
+            "reality_capture.service.data_handler.os.path.commonpath",
+            side_effect=ValueError("Paths don't have the same drive"),
+        ):
+            with pytest.raises(ValueError, match="Invalid download path outside destination directory"):
+                _DataHandler._resolve_download_path(str(tmp_path), "file.txt")
+
+
 class TestRealityDataHandler:
     def setup_method(self, _):
         self.ftf = FakeTokenFactory()
@@ -122,6 +196,7 @@ class TestRealityDataHandler:
         assert mock_client_class.call_args.kwargs["proxies"] == {
             "https": "http://user:password@proxy.example.com:8080"
         }
+        self.rdh.unset_proxy()
 
     @responses.activate
     def test_upload_data_missing_source_path(self, mock_container_client_default):
