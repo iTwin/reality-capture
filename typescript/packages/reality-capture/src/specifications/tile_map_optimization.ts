@@ -16,6 +16,7 @@ export enum TileMapOptimizationFormat {
 export enum TileMapImageFormat {
   JPG = "JPG",
   PNG = "PNG",
+  WEBP = "WEBP",
 }
 
 export const TileMapOptimizationOptionsSchema = z.object({
