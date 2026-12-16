@@ -1,6 +1,6 @@
 {
   "name": "@itwin/reality-capture",
-  "version": "1.10.5",
+  "version": "1.11.0",
   "description": "This package contains a SDK for Reality Modeling, Reality Analysis, Reality Conversion and Reality Management iTwin APIs as well as Reality Management API utils. It provides classes, functions and examples to upload local data to Reality Management, run jobs and download the results.",
   "main": "lib/cjs/index.node.js",
   "module": "lib/esm/index.web.js",
@@ -8,37 +8,46 @@
   "exports": {
     ".": {
       "browser": {
-        "import": "./lib/esm/index.web.js",
         "types": "./lib/esm/index.web.d.ts",
+        "import": "./lib/esm/index.web.js",
         "default": "./lib/esm/index.web.js"
       },
       "node": {
-        "import": "./lib/cjs/index.node.js",
         "types": "./lib/cjs/index.node.d.ts",
+        "import": "./lib/cjs/index.node.js",
         "default": "./lib/cjs/index.node.js"
       },
       "default": {
-        "import": "./lib/cjs/index.node.js",
-        "types": "./lib/cjs/index.node.d.ts",
-        "default": "./lib/cjs/index.node.js"
+        "types": "./lib/esm/index.web.d.ts",
+        "import": "./lib/esm/index.web.js",
+        "default": "./lib/esm/index.web.js"
       }
+    },
+    "./web": {
+      "types": "./lib/esm/index.web.d.ts",
+      "import": "./lib/esm/index.web.js",
+      "default": "./lib/esm/index.web.js"
     }
   },
   "scripts": {
     "build": "npm run -s build:cjs && npm run -s build:esm",
+    "prebuild:cjs": "node scripts/sync-version.js",
     "build:cjs": "tsc 1>&2 -p tsconfig.node.json",
+    "prebuild:esm": "node scripts/sync-version.js",
     "build:esm": "tsc 1>&2 -p tsconfig.web.json",
     "clean": "rimraf lib",
     "lint": "eslint ./src --ext .ts ",
     "lint-fix": "eslint ./src --fix --ext .ts",
+    "pretest:unit": "node scripts/sync-version.js",
     "test:unit": "mocha --require ts-node/register ./src/tests/**/*.test.ts --slow 0",
     "coverage": "nyc npm run test:unit",
+    "prepack": "node scripts/prepare-package.js",
     "pack": "npm pack --pack-destination ./lib",
     "change": "changeset",
     "check": "changeset status",
-    "version-bump": "changeset version",
+    "version-bump": "changeset version && node scripts/sync-version.js",
     "publish-packages": "changeset publish --no-git-tag",
-    "version-bump-dev": "changeset version --snapshot dev",
+    "version-bump-dev": "changeset version --snapshot dev && node scripts/sync-version.js",
     "publish-packages-dev": "changeset publish --tag nightly --no-git-tag"
   },
   "keywords": [
@@ -98,8 +107,7 @@
     "exclude": [
       "src/index.node.ts",
       "src/index.web.ts",
-      "src/tests/**/*.ts",
-      "src/service/data_handler.ts"
+      "src/tests/**/*.ts"
     ],
     "extension": [
       ".ts"

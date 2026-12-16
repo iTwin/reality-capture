@@ -308,6 +308,29 @@ describe("RealityDataFilter.asParamsForServiceCall", () => {
     expect(params["iTwinId"]).to.equal("itwin-123");
     expect(params["$top"]).to.equal(10);
   });
+
+  it("should serialize types and extent without mutating the filter", () => {
+    const filter: RealityDataFilter = {
+      types: [Type.LAS, Type.E57],
+      extent: {
+        southWest: { longitude: -76, latitude: 0 },
+        northEast: { longitude: 0, latitude: 41 },
+      },
+    };
+    expect(realityDataFilterAsParams(filter)).to.deep.equal({
+      types: "LAS,E57",
+      extent: "-76,0,0,41",
+    });
+    expect(filter.types).to.deep.equal([Type.LAS, Type.E57]);
+    expect(filter.extent!.southWest).to.deep.equal({ longitude: -76, latitude: 0 });
+  });
+
+  it("should serialize one type and omit empty or undefined types", () => {
+    expect(realityDataFilterAsParams({ types: [Type.LAS] })).to.deep.equal({ types: "LAS" });
+    expect(realityDataFilterAsParams({ types: [] })).to.deep.equal({});
+    expect(realityDataFilterAsParams({ types: undefined })).to.deep.equal({});
+    expect(realityDataFilterAsParams({})).to.deep.equal({});
+  });
 });
 
 describe("RealityCaptureService reality data API calls", function () {
