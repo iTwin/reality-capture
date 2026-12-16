@@ -21,6 +21,7 @@ import {
 } from "./job";
 import { DetailedErrorResponse, DetailedError } from "./error";
 import { ContainerDetails, Prefer, RealityData, RealityDataCreate, RealityDataFilter, realityDataFilterAsParams, RealityDatas, RealityDataUpdate } from "./reality_data";
+import { SDK_VERSION } from "../version";
 
 export class RealityCaptureService {
   private _authorizationClient: AuthorizationClient;
@@ -51,7 +52,7 @@ export class RealityCaptureService {
     return {
       Authorization: await this._authorizationClient.getAccessToken(),
       "User-Agent":
-        "Reality Capture TypeScript SDK/" + this._additionalUserAgent,
+        `Reality Capture TypeScript SDK/${SDK_VERSION}${this._additionalUserAgent}`,
       "Content-type": "application/json",
       Accept: `application/vnd.bentley.itwin-platform.${version}+json`,
     };
@@ -101,7 +102,7 @@ export class RealityCaptureService {
       }
       if (Array.isArray(value)) {
         // Match axios' default params serialization: repeat the key for each
-        // array element (e.g. types=LAS&types=E57) instead of comma-joining.
+        // array element (e.g. id=1&id=2) instead of comma-joining.
         for (const item of value) {
           if (item !== undefined && item !== null) {
             searchParams.append(key, String(item));

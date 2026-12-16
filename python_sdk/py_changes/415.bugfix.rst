@@ -1,0 +1,1 @@
+Fix reality data search filter serialization by omitting empty type filters and sending non-empty types and extents in the documented API formats.

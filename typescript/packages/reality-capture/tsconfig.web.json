@@ -34,6 +34,7 @@
     "src/tests/**/*.ts",
     "src/service/auth.ts",
     "src/service/bucket.ts",
+    "src/service/data_handler.base.ts",
     "src/service/detectors.ts",
     "src/service/error.ts",
     "src/service/files.ts",
@@ -45,7 +46,7 @@
   ],
   "exclude": [
     "lib",
-    "src/service/data_handler.ts",
+    "src/service/data_handler.node.ts",
     "src/tests/**/*"
   ]
 }
