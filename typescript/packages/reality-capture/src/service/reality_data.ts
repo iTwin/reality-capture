@@ -200,5 +200,16 @@ export function realityDataFilterAsParams(filter: RealityDataFilter): Record<str
     params[key] = `${start}/${end}`;
   }
 
+  if (filter.types?.length) {
+    params.types = filter.types.join(",");
+  } else {
+    delete params.types;
+  }
+
+  if (filter.extent) {
+    const { southWest, northEast } = filter.extent;
+    params.extent = [southWest.longitude, southWest.latitude, northEast.longitude, northEast.latitude].join(",");
+  }
+
   return params;
 }

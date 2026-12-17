@@ -7,9 +7,10 @@
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
 
 import reality_capture
+import datetime
 
 project = 'Reality Capture'
-copyright = '2025, Bentley Systems'
+copyright = f'{datetime.datetime.now().year}, Bentley Systems'
 author = 'Bentley Systems'
 release = reality_capture.__version__
 
@@ -44,5 +45,5 @@ html_context = {
     "github_version": "main",  # Version
     "conf_py_path": "/python_sdk/docs/",  # Path in the checkout to the docs root
     "current_version": release,
-    "versions": ["latest", "2.9.1", "2.9.0", "2.8.0", "2.7.0"],
+    "versions": ["latest", "2.10.0", "2.9.1", "2.9.0", "2.8.0", "2.7.0"],
 }

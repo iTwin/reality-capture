@@ -62,12 +62,12 @@ class TrainingS3DOutputs(BaseModel):
     detector: str = Field(description="Full detector information (name/version)")
 
 
-class Segmentation3DTrainingModel(Enum):
+class Segmentation3DTrainingModel(str, Enum):
     SPLATNET = "SPLATNet"
     POINT_TRANSFORMER_V3 = "PointTransformerV3"
 
 
-class PointCloudFeature(Enum):
+class PointCloudFeature(str, Enum):
     RGB = "RGB"
     NORMAL = "NORMAL"
     INTENSITY = "INTENSITY"
@@ -136,12 +136,12 @@ class TrainingChangeDetectionOutputsCreate(Enum):
     DETECTOR = "detector"
 
 
-class ChangeDetectionTrainingModel(Enum):
+class ChangeDetectionTrainingModel(str, Enum):
     POINT_TRANSFORMER_V3 = "PointTransformerV3"
 
 
 # Kept separate from PointCloudFeature (S3D): supported features may diverge.
-class ChangeDetectionPointCloudFeature(Enum):
+class ChangeDetectionPointCloudFeature(str, Enum):
     RGB = "RGB"
     NORMAL = "NORMAL"
     INTENSITY = "INTENSITY"

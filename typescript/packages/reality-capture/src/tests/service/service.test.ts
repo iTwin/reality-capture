@@ -7,9 +7,22 @@ import { JobCreate, JobType, Service } from "../../service/job";
 import { DetectorBase, DetectorExport, DetectorType, DetectorUpdate, DetectorVersionCreate } from "../../service/detectors";
 import { Access, Prefer, RealityDataFilter, Type } from "../../service/reality_data";
 import { mockFetchResponse } from "./test_helpers";
+import packageJson from "../../../package.json";
 
 
 describe("RealityCaptureService tests", function () {
+  it("should include the SDK version and optional user agent in headers", async () => {
+    const getAccessTokenStub = sinon.stub().resolves("fake-token");
+    const mockAuthClient = { getAccessToken: getAccessTokenStub } as AuthorizationClient;
+    const service = new RealityCaptureService(mockAuthClient);
+    const customService = new RealityCaptureService(mockAuthClient, { user_agent: "custom-agent" });
+
+    expect((await (service as any)._getHeader("v2"))["User-Agent"])
+      .to.equal(`Reality Capture TypeScript SDK/${packageJson.version}`);
+    expect((await (customService as any)._getHeader("v2"))["User-Agent"])
+      .to.equal(`Reality Capture TypeScript SDK/${packageJson.version} custom-agent`);
+  });
+
   it("should validate RealityCaptureService urls based on environment", async () => {
     const getAccessTokenStub = sinon.stub().resolves("fake-token");
     const mockAuthClient = { getAccessToken: getAccessTokenStub } as AuthorizationClient;
@@ -1132,17 +1145,29 @@ describe("RealityCaptureService API calls tests", function () {
     expect(calledUrl.searchParams.get("$top")).to.equal("10");
   });
 
-  it("getRealityDataList should serialize array-valued params as repeated keys", async () => {
+  it("getRealityDataList should serialize structured filters in API format", async () => {
     fetchStub.resolves(mockFetchResponse(200, {
       realityData: [],
       links: { next: { href: "https://dev-api.bentley.com/reality-management/reality-data/" } },
     },
     ));
-    const filter: RealityDataFilter = { types: [Type.LAS, Type.E57] };
+    const filter: RealityDataFilter = {
+      iTwinId,
+      $top: 30,
+      types: [Type.LAS, Type.E57],
+      extent: {
+        southWest: { longitude: -76, latitude: 40 },
+        northEast: { longitude: -75, latitude: 41 },
+      },
+      createdDateTime: ["2024-01-01T00:00:00Z", "2024-12-31T00:00:00Z"],
+    };
     await service.getRealityDataList(filter);
     const calledUrl = new URL(fetchStub.firstCall.args[0]);
-    expect(calledUrl.searchParams.getAll("types")).to.deep.equal(["LAS", "E57"]);
-    expect(calledUrl.search).to.not.include(",");
+    expect(calledUrl.searchParams.getAll("types")).to.deep.equal(["LAS,E57"]);
+    expect(calledUrl.searchParams.get("extent")).to.equal("-76,40,-75,41");
+    expect(calledUrl.searchParams.get("createdDateTime")).to.equal("2024-01-01T00:00:00Z/2024-12-31T00:00:00Z");
+    expect(calledUrl.searchParams.get("iTwinId")).to.equal(iTwinId);
+    expect(calledUrl.searchParams.get("$top")).to.equal("30");
   });
 
   it("getRealityDataList 401 error", async () => {
