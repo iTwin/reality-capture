@@ -14,7 +14,7 @@ class TileMapOptimizationFormat(Enum):
 class TileMapImageFormat(Enum):
     JPG = "JPG"
     PNG = "PNG"
-
+    WEBP = "WEBP"
 
 class TileMapOptimizationOptions(BaseModel):
     output_format: Optional[TileMapOptimizationFormat] = Field(None, description="Output format for the conversion.",
@@ -29,7 +29,6 @@ class TileMapOptimizationOptions(BaseModel):
                                        ge=10, le=99)
     background_color: Optional[constr(pattern=r'^#[a-fA-F0-9]{6}$')] = (
         Field(None, description="Background color to use for tiles", alias="backgroundColor"))
-
 
 class TileMapOptimizationSpecificationsCreate(BaseModel):
     inputs: TileMapOptimizationInputs = Field(description="Inputs")
