@@ -8,6 +8,8 @@ class ChangeDetectionInputs(BaseModel):
                                                           "Gaussian splats, or mesh")
     model_3d_b: str = Field(alias="model3DB", description="Reality data ID (cloud) or local path (on-premise) of ContextScene, point cloud, "
                                                           "Gaussian splats, or mesh")
+    point_cloud_change_detector: Optional[str] = Field(None, alias="pointCloudChangeDetector",
+                                                       description="Identifier from AI Library (cloud) or local path (on-premise)")
     extent: Optional[str] = Field(None, alias="extent",
                                   description="Path to clipping polygon file to apply (bucket path in cloud, local path on-premise)")
     preset: Optional[str] = Field(None, alias="preset",
@@ -44,7 +46,6 @@ class ChangeDetectionOutputs(BaseModel):
     locations3d_b_as_geojson: Optional[str] = Field(None, alias="locations3DBAsGeoJSON",
                                                     description="Reality data ID (cloud) or local path (on-premise) of locations of changes "
                                                                 "in B as GeoJSON file")
-    
 
 class ChangeDetectionOutputsCreate(Enum):
     SEGMENTATION3D_A = "segmentation3DA"
@@ -57,7 +58,7 @@ class ChangeDetectionOutputsCreate(Enum):
     LOCATIONS3D_B = "locations3DB"
     LOCATIONS3D_B_AS_SHP = "locations3DBAsSHP"
     LOCATIONS3D_B_AS_GEOJSON = "locations3DBAsGeoJSON"
-    
+
 
 class ChangeDetectionOptions(BaseModel):
     min_points_per_change: Optional[int] = Field(None, alias="minPointsPerChange",
@@ -83,4 +84,3 @@ class ChangeDetectionSpecifications(BaseModel):
     inputs: ChangeDetectionInputs = Field(description="Inputs")
     outputs: ChangeDetectionOutputs = Field(description="Outputs")
     options: Optional[ChangeDetectionOptions] = Field(None, description="Options")
-

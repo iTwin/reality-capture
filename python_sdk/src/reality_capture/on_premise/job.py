@@ -25,7 +25,8 @@ from reality_capture.specifications.eval_o3d import EvalO3DSpecifications
 from reality_capture.specifications.eval_s2d import EvalS2DSpecifications
 from reality_capture.specifications.eval_s3d import EvalS3DSpecifications
 from reality_capture.specifications.eval_sortho import EvalSOrthoSpecifications
-from reality_capture.specifications.training import TrainingS3DSpecifications
+from reality_capture.specifications.training import (TrainingS3DSpecifications,
+                                                     TrainingChangeDetectionSpecifications)
 
 
 class Milestone(BaseModel):
@@ -75,6 +76,7 @@ class Job(BaseModel):
                           Segmentation3DSpecifications, SegmentationOrthophotoSpecifications,
                           TilingSpecifications, TouchUpExportSpecifications,
                           TouchUpImportSpecifications, TrainingS3DSpecifications,
+                          TrainingChangeDetectionSpecifications,
                           WaterConstraintsSpecifications] = (
         Field(description="Specifications aligned with the job type."))
 
@@ -129,6 +131,8 @@ class Job(BaseModel):
             specifications = TouchUpImportSpecifications(**raw_dict)
         elif job_type == JobType.TRAINING_S3D:
             specifications = TrainingS3DSpecifications(**raw_dict)
+        elif job_type == JobType.TRAINING_CHANGE_DETECTION:
+            specifications = TrainingChangeDetectionSpecifications(**raw_dict)
         elif job_type == JobType.WATER_CONSTRAINTS:
             specifications = WaterConstraintsSpecifications(**raw_dict)
         else:

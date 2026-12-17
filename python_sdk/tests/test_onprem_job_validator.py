@@ -19,7 +19,8 @@ from reality_capture.specifications.segmentation3d import Segmentation3DSpecific
 from reality_capture.specifications.segmentation_orthophoto import SegmentationOrthophotoSpecifications
 from reality_capture.specifications.tiling import TilingSpecifications
 from reality_capture.specifications.touchup import TouchUpImportSpecifications, TouchUpExportSpecifications
-from reality_capture.specifications.training import TrainingS3DSpecifications
+from reality_capture.specifications.training import (TrainingS3DSpecifications,
+                                                     TrainingChangeDetectionSpecifications)
 from reality_capture.specifications.water_constraints import WaterConstraintsSpecifications
 import pytest
 from unittest.mock import patch, MagicMock
@@ -362,6 +363,23 @@ class TestOnPremJobValidator:
         }
         job = Job(**j)
         assert isinstance(job.specifications, TrainingS3DSpecifications)
+
+    def test_validation_training_change_detection(self):
+        j = self.j_base.copy()
+        j["type"] = "TrainingChangeDetection"
+        j["specifications"] = {
+            "inputs": {
+                "segmentation3DPairs": [
+                    {"segmentation3DA": "rdid_a", "segmentation3DB": "rdid_b"}
+                ],
+                "detectorName": "my_cd_detector"
+            },
+            "outputs": {
+                "detector": "my_cd_detector/1.0"
+            }
+        }
+        job = Job(**j)
+        assert isinstance(job.specifications, TrainingChangeDetectionSpecifications)
 
     def test_validation_wc(self):
         j = self.j_base.copy()
