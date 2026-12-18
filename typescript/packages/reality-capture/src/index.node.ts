@@ -4,9 +4,16 @@
  *--------------------------------------------------------------------------------------------*/
 
 export * from "./service/bucket";
-export * from "./service/data_handler";
+export {
+  BucketDataHandler,
+  RealityDataHandler,
+  type BlobUploadData,
+  type ProgressHook,
+  type TransferOptions,
+  type UploadBlobInput,
+} from "./service/data_handler.node";
+export * from "./service/detectors";
 export * from "./service/error";
-export * from "./service/estimation";
 export * from "./service/files";
 export * from "./service/job";
 export * from "./service/reality_data";
@@ -21,6 +28,7 @@ export * from "./specifications/constraints";
 export * from "./specifications/eval_o2d";
 export * from "./specifications/eval_o3d";
 export * from "./specifications/eval_s2d";
+export * from "./specifications/eval_s3d";
 export * from "./specifications/eval_sortho";
 export * from "./specifications/fill_image_properties";
 export * from "./specifications/gaussian_splats";
@@ -37,6 +45,7 @@ export * from "./specifications/training";
 export * from "./specifications/touchup";
 export * from "./specifications/water_constraints";
 export * from "./specifications/mesh_sampling";
+export * from "./specifications/mesh_optimization";
 export * from "./specifications/point_cloud_conversion";
 export * from "./specifications/point_cloud_optimization";
 export * from "./specifications/tile_map_optimization";

@@ -4,13 +4,25 @@ import { RealityCaptureService } from "../../service/service";
 import type { AuthorizationClient } from "../../service/auth";
 import { Response } from "../../service/response";
 import { JobCreate, JobType, Service } from "../../service/job";
-import { CostEstimationCreate } from "../../service/estimation";
 import { DetectorBase, DetectorExport, DetectorType, DetectorUpdate, DetectorVersionCreate } from "../../service/detectors";
 import { Access, Prefer, RealityDataFilter, Type } from "../../service/reality_data";
 import { mockFetchResponse } from "./test_helpers";
+import packageJson from "../../../package.json";
 
 
 describe("RealityCaptureService tests", function () {
+  it("should include the SDK version and optional user agent in headers", async () => {
+    const getAccessTokenStub = sinon.stub().resolves("fake-token");
+    const mockAuthClient = { getAccessToken: getAccessTokenStub } as AuthorizationClient;
+    const service = new RealityCaptureService(mockAuthClient);
+    const customService = new RealityCaptureService(mockAuthClient, { user_agent: "custom-agent" });
+
+    expect((await (service as any)._getHeader("v2"))["User-Agent"])
+      .to.equal(`Reality Capture TypeScript SDK/${packageJson.version}`);
+    expect((await (customService as any)._getHeader("v2"))["User-Agent"])
+      .to.equal(`Reality Capture TypeScript SDK/${packageJson.version} custom-agent`);
+  });
+
   it("should validate RealityCaptureService urls based on environment", async () => {
     const getAccessTokenStub = sinon.stub().resolves("fake-token");
     const mockAuthClient = { getAccessToken: getAccessTokenStub } as AuthorizationClient;
@@ -477,53 +489,6 @@ describe("RealityCaptureService API calls tests", function () {
     expect(result.isError()).to.equal(false);
   });
 
-  //estimateCost tests
-  it("estimateCost should call fetch and return a Response<CostEstimation>", async () => {
-    fetchStub.resolves(mockFetchResponse(200, {
-      "costEstimation": {
-        "id": "jobId",
-        "estimatedUnits": 8,
-        "unitType": "Modeling"
-      }
-    }
-    ));
-    const costCreate: CostEstimationCreate = { type: JobType.CALIBRATION } as any;
-    const result = await service.estimateCost(costCreate);
-    expect(fetchStub.calledOnce).to.equal(true);
-    expect(result).to.be.instanceOf(Response);
-    expect(result.isError()).to.equal(false);
-    expect(result.value!.estimatedUnits).to.equal(8);
-  });
-
-  it("estimateCost 401 error", async () => {
-    fetchStub.resolves(mockFetchResponse(401, {
-      error: {
-        code: "HeaderNotFound",
-        message: "Header Authorization was not found in the request. Access denied."
-      }
-    }
-    ));
-    const costCreate: CostEstimationCreate = { type: JobType.CALIBRATION } as any;
-    const result = await service.estimateCost(costCreate);
-    expect(fetchStub.calledOnce).to.equal(true);
-    expect(result).to.be.instanceOf(Response);
-    expect(result.isError()).to.equal(true);
-    expect(result.error!.error.code).to.equal("HeaderNotFound");
-  });
-
-  it("estimateCost ill formed error", async () => {
-    fetchStub.resolves(mockFetchResponse(400, {
-      bad: "response"
-    }
-    ));
-    const costCreate: CostEstimationCreate = { type: JobType.CALIBRATION } as any;
-    const result = await service.estimateCost(costCreate);
-    expect(fetchStub.calledOnce).to.equal(true);
-    expect(result).to.be.instanceOf(Response);
-    expect(result.isError()).to.equal(true);
-    expect(result.error!.error.code).to.equal("UnknownError");
-  });
-
   // cancelJob tests
   it("cancelJob should call fetch and return a Response<Job>", async () => {
     fetchStub.resolves(mockFetchResponse(200, {
@@ -737,6 +702,29 @@ describe("RealityCaptureService API calls tests", function () {
   });
 
   // submitJob tests
+  it("submits a mesh optimization job to the conversion service", async () => {
+    const specifications = {
+      inputs: { meshes: ["mesh-id"] },
+      options: { outputFormat: null, outputCrs: "EPSG:4978" },
+    };
+    const jobCreate: JobCreate = {
+      type: JobType.MESH_OPTIMIZATION, iTwinId, specifications,
+    };
+    fetchStub.resolves(mockFetchResponse(201, {
+      job: {
+        id: "job-id", type: JobType.MESH_OPTIMIZATION, iTwinId, state: "Queued", userId: "user",
+        executionInfo: { createdDateTime: "2025-01-19T14:30:00Z" },
+        specifications: { ...specifications, output: "output-id" },
+      },
+    }));
+
+    const result = await service.submitJob(jobCreate);
+    expect(result.isError()).to.equal(false);
+    expect(result.value!.type).to.equal(JobType.MESH_OPTIMIZATION);
+    expect(fetchStub.firstCall.args[0]).to.equal("https://dev-api.bentley.com/reality-conversion/jobs");
+    expect(JSON.parse(fetchStub.firstCall.args[1].body)).to.deep.equal(jobCreate);
+  });
+
   it("submitJob should call fetch and return a Response<Job>", async () => {
     fetchStub.resolves(mockFetchResponse(200, {
       "job": {
@@ -962,7 +950,7 @@ describe("RealityCaptureService API calls tests", function () {
     const create = { iTwinId, displayName: "Test RD", type: Type.CC_IMAGE_COLLECTION };
     const result = await service.createRealityData(create);
     expect(fetchStub.calledOnce).to.equal(true);
-    expect(fetchStub.firstCall.args[0]).to.equal("https://dev-api.bentley.com/reality-management/reality-data");
+    expect(fetchStub.firstCall.args[0]).to.equal("https://dev-api.bentley.com/reality-management/reality-data/");
     expect(JSON.parse(fetchStub.firstCall.args[1].body)).to.deep.equal(create);
     expect(result.isError()).to.equal(false);
     expect(result.value!.id).to.equal(rdId);
@@ -1152,22 +1140,34 @@ describe("RealityCaptureService API calls tests", function () {
     const filter: RealityDataFilter = { iTwinId, $top: 10 };
     await service.getRealityDataList(filter);
     const calledUrl = new URL(fetchStub.firstCall.args[0]);
-    expect(calledUrl.origin + calledUrl.pathname).to.equal("https://dev-api.bentley.com/reality-management/reality-data");
+    expect(calledUrl.origin + calledUrl.pathname).to.equal("https://dev-api.bentley.com/reality-management/reality-data/");
     expect(calledUrl.searchParams.get("iTwinId")).to.equal(iTwinId);
     expect(calledUrl.searchParams.get("$top")).to.equal("10");
   });
 
-  it("getRealityDataList should serialize array-valued params as repeated keys", async () => {
+  it("getRealityDataList should serialize structured filters in API format", async () => {
     fetchStub.resolves(mockFetchResponse(200, {
       realityData: [],
       links: { next: { href: "https://dev-api.bentley.com/reality-management/reality-data/" } },
     },
     ));
-    const filter: RealityDataFilter = { types: [Type.LAS, Type.E57] };
+    const filter: RealityDataFilter = {
+      iTwinId,
+      $top: 30,
+      types: [Type.LAS, Type.E57],
+      extent: {
+        southWest: { longitude: -76, latitude: 40 },
+        northEast: { longitude: -75, latitude: 41 },
+      },
+      createdDateTime: ["2024-01-01T00:00:00Z", "2024-12-31T00:00:00Z"],
+    };
     await service.getRealityDataList(filter);
     const calledUrl = new URL(fetchStub.firstCall.args[0]);
-    expect(calledUrl.searchParams.getAll("types")).to.deep.equal(["LAS", "E57"]);
-    expect(calledUrl.search).to.not.include(",");
+    expect(calledUrl.searchParams.getAll("types")).to.deep.equal(["LAS,E57"]);
+    expect(calledUrl.searchParams.get("extent")).to.equal("-76,40,-75,41");
+    expect(calledUrl.searchParams.get("createdDateTime")).to.equal("2024-01-01T00:00:00Z/2024-12-31T00:00:00Z");
+    expect(calledUrl.searchParams.get("iTwinId")).to.equal(iTwinId);
+    expect(calledUrl.searchParams.get("$top")).to.equal("30");
   });
 
   it("getRealityDataList 401 error", async () => {

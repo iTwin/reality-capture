@@ -21,7 +21,7 @@ Run the commands in this guide from the `python_sdk` directory.
 
 ### Prerequisites
 
-To build and run the source code locally, install Python 3.10 or later and create a virtual environment:
+To build and run the source code locally, install Python 3.11 or later and create a virtual environment:
 
 ```bash
 python -m venv .venv

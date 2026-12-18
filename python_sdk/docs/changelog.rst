@@ -14,6 +14,73 @@ This page documents all notable changes to the ``reality_capture`` Python SDK ac
 
 ----
 
+2.11.0
+============
+
+Features
+--------
+
+- Add MeshOptimization job support, including specifications, job validation, and output format handling. (`#406 <https://github.com/iTwin/reality-capture/pull/406>`_)
+- Improve bucket and reality data upload/download with ``ContainerClient`` reuse, bounded fail-fast concurrency, thread-safe progress and cancellation, atomic downloads, server-side prefix filtering, and path traversal protection. (`#424 <https://github.com/iTwin/reality-capture/pull/424>`_)
+- Add specifications for TrainingO2D jobs with the ``objects2Ds`` training input.
+
+
+Bugfixes
+--------
+
+- Fix reality data search filter serialization by omitting empty type filters and sending non-empty types and extents in the documented API formats. (`#415 <https://github.com/iTwin/reality-capture/pull/415>`_)
+
+
+Misc
+----
+
+- `#430 <https://github.com/iTwin/reality-capture/pull/430>`_
+
+
+----
+
+2.10.0
+============
+
+Features
+--------
+
+- Add thermal map format, temperature unit, and no-data value options to OrthoDSM exports. (`#402 <https://github.com/iTwin/reality-capture/pull/402>`_)
+
+
+----
+
+2.9.1
+===========
+
+Bugfixes
+--------
+
+- Fix separators in blob names (`#397 <https://github.com/iTwin/reality-capture/pull/397>`_)
+
+
+----
+
+2.9.0
+===========
+
+Features
+--------
+
+- Add support for proxies. (`#346 <https://github.com/iTwin/reality-capture/pull/346>`_)
+- Add support for new Spark RAD Gaussian Splats format (`#358 <https://github.com/iTwin/reality-capture/pull/358>`_)
+- Added a new model type for S3D Training with PointTransformerV3 (`#363 <https://github.com/iTwin/reality-capture/pull/363>`_)
+- Added new options ``lodSize``, ``tileOverlap`` and ``skirtLength`` to :class:`~reality_capture.specifications.production.Options3DTiles`, :class:`~reality_capture.specifications.production.OptionsOBJ`, :class:`~reality_capture.specifications.production.Options3MX`, :class:`~reality_capture.specifications.production.OptionsI3S` and :class:`~reality_capture.specifications.production.OptionsOSGB`. (`#376 <https://github.com/iTwin/reality-capture/pull/376>`_)
+
+
+Bugfixes
+--------
+
+- Fix crash when the downloaded file is too large (`#385 <https://github.com/iTwin/reality-capture/pull/385>`_)
+
+
+----
+
 2.8.0
 ===========
 

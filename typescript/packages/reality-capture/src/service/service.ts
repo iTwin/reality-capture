@@ -8,7 +8,6 @@ import {
   DetectorVersionCreate,
   DetectorVersionWithLinks,
 } from "./detectors";
-import { CostEstimationCreate, CostEstimation } from "./estimation";
 import { Files } from "./files";
 import { Response } from "./response";
 import {
@@ -22,6 +21,7 @@ import {
 } from "./job";
 import { DetailedErrorResponse, DetailedError } from "./error";
 import { ContainerDetails, Prefer, RealityData, RealityDataCreate, RealityDataFilter, realityDataFilterAsParams, RealityDatas, RealityDataUpdate } from "./reality_data";
+import { SDK_VERSION } from "../version";
 
 export class RealityCaptureService {
   private _authorizationClient: AuthorizationClient;
@@ -52,7 +52,7 @@ export class RealityCaptureService {
     return {
       Authorization: await this._authorizationClient.getAccessToken(),
       "User-Agent":
-        "Reality Capture TypeScript SDK/" + this._additionalUserAgent,
+        `Reality Capture TypeScript SDK/${SDK_VERSION}${this._additionalUserAgent}`,
       "Content-type": "application/json",
       Accept: `application/vnd.bentley.itwin-platform.${version}+json`,
     };
@@ -102,7 +102,7 @@ export class RealityCaptureService {
       }
       if (Array.isArray(value)) {
         // Match axios' default params serialization: repeat the key for each
-        // array element (e.g. types=LAS&types=E57) instead of comma-joining.
+        // array element (e.g. id=1&id=2) instead of comma-joining.
         for (const item of value) {
           if (item !== undefined && item !== null) {
             searchParams.append(key, String(item));
@@ -241,24 +241,6 @@ export class RealityCaptureService {
       return new Response(resp.status, null, resp.data.job as Job);
     } catch (error: any) {
       return this._handleError<Job>(error);
-    }
-  }
-
-  async estimateCost(
-    estimationCreate: CostEstimationCreate,
-  ): Promise<Response<CostEstimation>> {
-    const url = this._getCorrectUrl(
-      getAppropriateService(estimationCreate.type),
-    );
-    try {
-      const resp = await this._request("POST", url + "costs", { body: estimationCreate, headers: await this._getHeader("v2") });
-      return new Response(
-        resp.status,
-        null,
-        resp.data.costEstimation as CostEstimation,
-      );
-    } catch (error: any) {
-      return this._handleError<CostEstimation>(error);
     }
   }
 
@@ -489,7 +471,7 @@ export class RealityCaptureService {
   }
 
   async createRealityData(realityData: RealityDataCreate): Promise<Response<RealityData>> {
-    const url = this._getManagementUrl() + "reality-data";
+    const url = this._getManagementUrl() + "reality-data/";
     try {
       const resp = await this._request("POST", url, { body: realityData, headers: await this._getHeader("v1") });
       return new Response(resp.status, null, resp.data.realityData);
@@ -509,7 +491,7 @@ export class RealityCaptureService {
   }
   
   async getRealityDataList(realityDataFilter?: RealityDataFilter, prefer?: Prefer): Promise<Response<RealityDatas>> {
-    const url = this._getManagementUrl() + "reality-data";
+    const url = this._getManagementUrl() + "reality-data/";
     const params = realityDataFilter ? realityDataFilterAsParams(realityDataFilter) : undefined;
     const headers = {
       ...await this._getHeader("v1"),

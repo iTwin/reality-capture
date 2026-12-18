@@ -100,6 +100,11 @@ Classes
     :members:
     :undoc-members:
 
+.. autoclass:: LODSize
+    :show-inheritance:
+    :members:
+    :undoc-members:
+
 .. autoclass:: CesiumCompression
     :show-inheritance:
     :members:
@@ -126,6 +131,11 @@ Classes
     :undoc-members:
 
 .. autoclass:: DSMFormat
+    :show-inheritance:
+    :members:
+    :undoc-members:
+
+.. autoclass:: TemperatureMapFormat
     :show-inheritance:
     :members:
     :undoc-members:
