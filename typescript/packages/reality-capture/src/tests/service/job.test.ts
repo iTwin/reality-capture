@@ -31,6 +31,10 @@ describe("getAppropriateService", () => {
     );
   });
 
+  it("routes TrainingS2D to Analysis", () => {
+    expect(getAppropriateService(JobType.TRAINING_S2D)).to.equal(Service.ANALYSIS);
+  });
+
   it("should return Service.ANALYSIS for Clearance jobs", () => {
     expect(getAppropriateService(JobType.CLEARANCE_CHECKER)).to.equal(
       Service.ANALYSIS,
@@ -92,6 +96,9 @@ describe("JobCreateSchema", () => {
     [JobType.TRAINING_O2D]: {
       inputs: { objects2Ds: ["objects"], detectorName: "detector" }, outputs: ["detector"],
     },
+    [JobType.TRAINING_S2D]: {
+      inputs: { segmentations2D: ["segmentation"], detectorName: "detector" }, outputs: ["detector"],
+    },
     [JobType.TRAINING_S3D]: {
       inputs: { segmentations3D: ["segmentation"], detectorName: "detector" }, outputs: ["detector"],
     },
@@ -124,6 +131,7 @@ describe("JobCreateSchema", () => {
     [JobType.EVAL_S3D, specificationsByType[JobType.EVAL_S2D]],
     [JobType.CALIBRATION, specificationsByType[JobType.POINT_CLOUD_CONVERSION]],
     [JobType.MESH_SAMPLING, specificationsByType[JobType.MESH_OPTIMIZATION]],
+    [JobType.TRAINING_S2D, specificationsByType[JobType.TRAINING_O2D]],
     [JobType.TRAINING_O2D, specificationsByType[JobType.TRAINING_S3D]],
   ]) {
     it(`rejects specifications for another job type when creating ${type}`, () => {
@@ -273,6 +281,18 @@ describe("ExecutionSchema", () => {
 });
 
 describe("JobResponseSchema", () => {
+  it("preserves a TrainingS2D job response", () => {
+    const job = {
+      id: "job1", type: "TrainingS2D", itwinId: "itwin", state: JobState.SUCCESS,
+      executionInfo: { createdDateTime: new Date() }, userId: "user",
+      specifications: {
+        inputs: { segmentations2D: ["scene"], detectorName: "detector" },
+        outputs: { detector: "detector/1.0", metrics: "metrics-id" }, options: { validationSplit: 0.25 },
+      },
+    };
+    expect(JobResponseSchema.parse({ job }).job).to.deep.equal(job);
+  });
+
   it("validates a mesh optimization response, including nullable options", () => {
     const job = {
       id: "job1", type: JobType.MESH_OPTIMIZATION, itwinId: "itwin", state: JobState.QUEUED,

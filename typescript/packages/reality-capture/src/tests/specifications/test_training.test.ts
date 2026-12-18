@@ -8,6 +8,11 @@ import {
   ImageFeature,
   TrainingO2DSpecificationsCreateSchema,
   TrainingO2DSpecificationsSchema,
+  TrainingS2DInputsSchema,
+  TrainingS2DOptionsSchema,
+  TrainingS2DOutputsCreate,
+  TrainingS2DSpecificationsCreateSchema,
+  TrainingS2DSpecificationsSchema,
   TrainingS3DInputsSchema,
   TrainingS3DOutputsSchema,
   TrainingS3DOptionsSchema,
@@ -190,6 +195,60 @@ describe("TrainingO2DSpecificationsSchema", () => {
       outputs: {},
     };
     expect(() => TrainingO2DSpecificationsSchema.parse(data)).to.throw(z.ZodError);
+  });
+});
+
+describe("TrainingS2D specifications", () => {
+  const inputs = { segmentations2D: ["dataset/ContextScene.json"], detectorName: "buildings" };
+  const create = { inputs, outputs: [TrainingS2DOutputsCreate.DETECTOR] };
+  const result = { inputs, outputs: { detector: "buildings/1.0" } };
+
+  it("leaves metrics and worker-defaulted options out of minimal specifications", () => {
+    expect(TrainingS2DSpecificationsCreateSchema.parse(create)).to.deep.equal(create);
+    expect(TrainingS2DSpecificationsSchema.parse(result)).to.deep.equal(result);
+    expect(TrainingS2DOptionsSchema.parse({})).to.deep.equal({});
+  });
+
+  it("preserves a scene directory, preset, options and explicitly requested metrics", () => {
+    const fullInputs = { ...inputs, segmentations2D: ["dataset"], preset: "preset.json" };
+    const options = { epochs: 3, validationSplit: 0.25, versionNumber: "v2-rc1", features: [ImageFeature.RGB] };
+    const request = { inputs: fullInputs, options, outputs: [...create.outputs, TrainingS2DOutputsCreate.METRICS] };
+    const response = { inputs: fullInputs, options, outputs: { ...result.outputs, metrics: "metrics-id" } };
+    expect(TrainingS2DSpecificationsCreateSchema.parse(request)).to.deep.equal(request);
+    expect(TrainingS2DSpecificationsSchema.parse(response)).to.deep.equal(response);
+  });
+
+  it("requires exactly one scene reference and a nonblank detector name", () => {
+    for (const segmentations2D of [undefined, [], ["a", "b"], "scene", [42], [""]]) {
+      expect(TrainingS2DInputsSchema.safeParse({ ...inputs, segmentations2D }).success).to.equal(false);
+    }
+    for (const detectorName of [undefined, "", "  "]) {
+      expect(TrainingS2DInputsSchema.safeParse({ ...inputs, detectorName }).success).to.equal(false);
+    }
+  });
+
+  it("requires detector in both output forms", () => {
+    for (const outputs of [[], ["metrics"], ["detector", "unknown"], result.outputs]) {
+      expect(TrainingS2DSpecificationsCreateSchema.safeParse({ inputs, outputs }).success).to.equal(false);
+    }
+    for (const outputs of [{}, { metrics: "metrics-id" }, create.outputs]) {
+      expect(TrainingS2DSpecificationsSchema.safeParse({ inputs, outputs }).success).to.equal(false);
+    }
+  });
+
+  it("accepts empty features and zero validation split", () => {
+    const options = { features: [], validationSplit: 0 };
+    expect(TrainingS2DOptionsSchema.parse(options)).to.deep.equal(options);
+  });
+
+  it("rejects invalid epochs, splits, versions and image features", () => {
+    for (const options of [
+      { epochs: 0 }, { epochs: -1 }, { epochs: 1.5 },
+      { validationSplit: -0.1 }, { validationSplit: 1 }, { validationSplit: NaN }, { validationSplit: Infinity },
+      { versionNumber: "" }, { versionNumber: " \t" }, { features: ["RGB", "RGB"] }, { features: ["NORMAL"] },
+    ]) {
+      expect(TrainingS2DOptionsSchema.safeParse(options).success).to.equal(false);
+    }
   });
 });
 
