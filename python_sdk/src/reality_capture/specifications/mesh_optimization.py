@@ -8,7 +8,7 @@ class MeshOptimizationInputs(BaseModel):
     meshes: list[str] = Field(min_length=1, description="Reality Data IDs of the input mesh containers.")
 
 
-class MeshOptimizationFormat(Enum):
+class MeshOptimizationFormat(str, Enum):
     THREE_D_TILES_1_1 = "3DTiles_1.1"
 
 
