@@ -1,5 +1,5 @@
-from pydantic import BaseModel, Field
-from typing import Optional
+from pydantic import BaseModel, Field, field_validator
+from typing import Annotated, Optional
 from enum import Enum
 
 
@@ -47,6 +47,58 @@ class TrainingO2DSpecifications(BaseModel):
     inputs: TrainingO2DInputs = Field(description="Inputs")
     outputs: TrainingO2DOutputs = Field(description="Outputs")
     options: Optional[TrainingO2DOptions] = Field(None, description="Options")
+
+
+class TrainingS2DInputs(BaseModel):
+    segmentations_2d: list[Annotated[str, Field(min_length=1)]] = Field(
+        alias="segmentations2D", min_length=1, max_length=1,
+        description="One annotated ContextScene reference (scene file or directory).",
+    )
+    preset: Optional[str] = Field(None, description="Path to a training preset")
+    detector_name: str = Field(alias="detectorName", pattern=r"\S", description="Name of the detector to train")
+
+
+class TrainingS2DOutputs(BaseModel):
+    detector: str = Field(min_length=1, description="Full detector information (name/version)")
+    metrics: Optional[str] = Field(None, min_length=1, description="Metrics output reference, if requested and supported")
+
+
+class TrainingS2DOptions(BaseModel):
+    epochs: Optional[int] = Field(None, gt=0, strict=True, description="Number of times to iterate over the entire dataset")
+    validation_split: Optional[float] = Field(
+        None, alias="validationSplit", ge=0, lt=1, allow_inf_nan=False, strict=True,
+        description="Fraction of the dataset used for validation",
+    )
+    version_number: Optional[str] = Field(
+        None, alias="versionNumber", pattern=r"\S", description="Version of the new detector"
+    )
+    features: Optional[list[ImageFeature]] = Field(
+        None, max_length=1, description="Image features; the worker uses RGB if empty or omitted"
+    )
+
+
+class TrainingS2DOutputsCreate(Enum):
+    DETECTOR = "detector"
+    METRICS = "metrics"
+
+
+class TrainingS2DSpecificationsCreate(BaseModel):
+    inputs: TrainingS2DInputs = Field(description="Inputs")
+    outputs: list[TrainingS2DOutputsCreate] = Field(description="Outputs")
+    options: Optional[TrainingS2DOptions] = Field(None, description="Options")
+
+    @field_validator("outputs")
+    @classmethod
+    def require_detector(cls, outputs):
+        if TrainingS2DOutputsCreate.DETECTOR not in outputs:
+            raise ValueError("TrainingS2D outputs must include detector")
+        return outputs
+
+
+class TrainingS2DSpecifications(BaseModel):
+    inputs: TrainingS2DInputs = Field(description="Inputs")
+    outputs: TrainingS2DOutputs = Field(description="Outputs")
+    options: Optional[TrainingS2DOptions] = Field(None, description="Options")
 
 
 class TrainingS3DInputs(BaseModel):

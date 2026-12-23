@@ -584,6 +584,9 @@ class TestJobValidator:
         JobType.TRAINING_O2D: (job_module.TrainingO2DSpecificationsCreate,
                                {"inputs": {"objects2Ds": ["objects"], "detectorName": "detector"},
                                 "outputs": ["detector"]}),
+        JobType.TRAINING_S2D: (job_module.TrainingS2DSpecificationsCreate,
+                               {"inputs": {"segmentations2D": ["scene"], "detectorName": "detector"},
+                                "outputs": ["detector"]}),
         JobType.TRAINING_S3D: (job_module.TrainingS3DSpecificationsCreate,
                                {"inputs": {"segmentations3D": ["segmentation"], "detectorName": "detector"},
                                 "outputs": ["detector"]}),
@@ -630,6 +633,7 @@ class TestJobValidator:
     @pytest.mark.parametrize("as_model", [False, True], ids=["dict", "model"])
     @pytest.mark.parametrize("job_type", [
         JobType.CALIBRATION, JobType.POINT_CLOUD_OPTIMIZATION, JobType.MESH_OPTIMIZATION, JobType.TRAINING_O2D,
+        JobType.TRAINING_S2D,
     ])
     def test_create_rejects_specifications_for_another_job_type(self, as_model, job_type):
         specifications = {"inputs": {"pointCloud": "point_cloud"}}

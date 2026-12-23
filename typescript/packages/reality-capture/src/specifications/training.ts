@@ -54,6 +54,52 @@ export const TrainingO2DSpecificationsSchema = z.object({
 });
 export type TrainingO2DSpecifications = z.infer<typeof TrainingO2DSpecificationsSchema>;
 
+export const TrainingS2DInputsSchema = z.object({
+  segmentations2D: z.array(z.string().min(1)).length(1)
+    .describe("One annotated ContextScene (file or directory) to train on."),
+  preset: z.string().optional().describe("Path to a training preset JSON file"),
+  detectorName: z.string().regex(/\S/, "Detector name must not be blank").describe("Name of the detector to train"),
+});
+export type TrainingS2DInputs = z.infer<typeof TrainingS2DInputsSchema>;
+
+export const TrainingS2DOutputsSchema = z.object({
+  detector: z.string().min(1).describe("Full detector information (name/version)"),
+  metrics: z.string().min(1).optional().describe("Training metrics output, only available on configured deployments"),
+});
+export type TrainingS2DOutputs = z.infer<typeof TrainingS2DOutputsSchema>;
+
+export const TrainingS2DOptionsSchema = z.object({
+  epochs: z.number().int().positive().optional().describe("Number of training epochs (worker default: 2)"),
+  validationSplit: z.number().gte(0).lt(1).optional()
+    .describe("Fraction of source photos reserved for validation (worker default: 0)"),
+  versionNumber: z.string().regex(/\S/, "Version must not be blank").optional()
+    .describe("Version of the trained detector (worker default: 1.0)"),
+  features: z.array(z.nativeEnum(ImageFeature)).max(1).optional().describe("Omit, leave empty or specify RGB"),
+});
+export type TrainingS2DOptions = z.infer<typeof TrainingS2DOptionsSchema>;
+
+export enum TrainingS2DOutputsCreate {
+  DETECTOR = "detector",
+  /** Request only on deployments configured to produce training metrics. */
+  METRICS = "metrics"
+}
+
+export const TrainingS2DSpecificationsCreateSchema = z.object({
+  inputs: TrainingS2DInputsSchema.describe("Inputs"),
+  outputs: z.array(z.nativeEnum(TrainingS2DOutputsCreate))
+    .refine((outputs) => outputs.includes(TrainingS2DOutputsCreate.DETECTOR), "Detector output is required")
+    .describe("Outputs"),
+  options: TrainingS2DOptionsSchema.describe("Options").optional(),
+});
+export type TrainingS2DSpecificationsCreate = z.infer<typeof TrainingS2DSpecificationsCreateSchema>;
+
+export const TrainingS2DSpecificationsSchema = z.object({
+  inputs: TrainingS2DInputsSchema.describe("Inputs"),
+  outputs: TrainingS2DOutputsSchema.describe("Outputs"),
+  options: TrainingS2DOptionsSchema.describe("Options").optional(),
+});
+export type TrainingS2DSpecifications = z.infer<typeof TrainingS2DSpecificationsSchema>;
+
 export const TrainingS3DInputsSchema = z.object({
   segmentations3D: z.array(z.string()).describe("List of 3D models to train on."),
   preset: z.string().optional().describe("Path to a preset"),

@@ -25,6 +25,7 @@ class JobType(Enum):
     TILING = "Tiling"
     TOUCH_UP_IMPORT = "TouchUpImport"
     TOUCH_UP_EXPORT = "TouchUpExport"
+    TRAINING_S2D = "TrainingS2D"
     TRAINING_S3D = "TrainingS3D"
     TRAINING_O2D = "TrainingO2D"
     WATER_CONSTRAINTS = "WaterConstraints"
