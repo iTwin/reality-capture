@@ -5,7 +5,7 @@ export enum Segmentation2DOutputsCreate {
   SEGMENTED_PHOTOS = "segmentedPhotos",
   SEGMENTATION3D = "segmentation3D",
   SEGMENTED_MODEL_3D = "segmentedModel3D",
-  LINES3D =  "lines3D",
+  LINES3D = "lines3D",
   LINES3D_AS_3DTILES = "lines3DAs3DTiles",
   LINES3D_AS_GEOJSON = "lines3DAsGeoJSON",
   POLYGONS3D = "polygons3D",
@@ -54,7 +54,7 @@ export const Segmentation2DOutputsSchema = z.object({
     .describe("Reality data id of 3D polygons as GeoJSON file, polygons3d output must be defined"),
   segmentedModel3D: z.string()
     .optional()
-    .describe("Reality data id of an segmented 3D model who follows the same format as the model3D file with the 2D segmentation results, model 3D input and segmentation3D output must be defined"),
+    .describe("Reality data id of a segmented 3D model that follows the same format as the model3D file with the 2D segmentation results, model 3D input and segmentation3D output must be defined"),
   segmentation3D: z.string()
     .optional()
     .describe("Reality data id of ContextScene, pointing to the segmented 3D model, model 3D input and segmentedModel3D output must be defined"),

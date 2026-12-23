@@ -280,11 +280,15 @@ class TestJobValidator:
                 "photos": "mfid",
             },
             "outputs": {
-                "segmentation2D": "s2did"
+                "segmentation2D": "s2did",
+                "segmentation3D": "s3did",
+                "segmentedModel3D": "sm3did",
             }
         }
         job = Job(**j)
         assert isinstance(job.specifications, Segmentation2DSpecifications)
+        assert job.specifications.outputs.segmentation3d == "s3did"
+        assert job.specifications.outputs.segmented_model_3d == "sm3did"
 
     def test_validation_s3d(self):
         j = self.j_base.copy()
