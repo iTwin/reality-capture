@@ -14,6 +14,31 @@ This page documents all notable changes to the ``reality_capture`` Python SDK ac
 
 ----
 
+2.11.0
+============
+
+Features
+--------
+
+- Add MeshOptimization job support, including specifications, job validation, and output format handling. (`#406 <https://github.com/iTwin/reality-capture/pull/406>`_)
+- Improve bucket and reality data upload/download with ``ContainerClient`` reuse, bounded fail-fast concurrency, thread-safe progress and cancellation, atomic downloads, server-side prefix filtering, and path traversal protection. (`#424 <https://github.com/iTwin/reality-capture/pull/424>`_)
+- Add specifications for TrainingO2D jobs with the ``objects2Ds`` training input.
+
+
+Bugfixes
+--------
+
+- Fix reality data search filter serialization by omitting empty type filters and sending non-empty types and extents in the documented API formats. (`#415 <https://github.com/iTwin/reality-capture/pull/415>`_)
+
+
+Misc
+----
+
+- `#430 <https://github.com/iTwin/reality-capture/pull/430>`_
+
+
+----
+
 2.10.0
 ============
 

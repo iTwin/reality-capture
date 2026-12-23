@@ -1,5 +1,20 @@
 # Change Log - @itwin/reality-capture
 
+## 1.12.0
+
+### Minor Changes
+
+- a4ddaba: Improve bucket and reality data upload/download with streaming I/O, bounded parallel transfers, cooperative cancellation, atomic downloads, server-side prefix filtering, and path traversal protection.
+- f9b5a02: Add MeshOptimization job specifications and Conversion service routing.
+- ff3c99e: Add specifications for TrainingO2D jobs with the `objects2Ds` training input.
+- 7eac7ae: Expose browser-compatible `RealityDataHandler` and `BucketDataHandler` in the web entry point with universal `uploadBlobs` and `downloadBlobs` methods supporting `Blob`/`File`/`ArrayBuffer`/`Uint8Array`, streaming downloads, `AbortSignal` cancellation, blob filtering, and coalesced SAS refresh.
+
+### Patch Changes
+
+- ca9ce58: Version-only release to configure npm trusted publishing.
+- 2263efb: Fix reality data search filter serialization to match the documented API formats.
+- 172b155: Include the SDK version in the TypeScript SDK User-Agent header.
+
 ## 1.11.0
 
 ### Minor Changes

@@ -37,6 +37,8 @@ This job has three different purposes :
        | *point_clouds*/*meshes*
      - | *segmentation2d*,
        | *segmented_photos*,
+       | *segmentation3d* (optional),
+       | *segmented_model_3d* (optional),
        | *lines3d* (optional),
        | *lines3d_as_3d_tiles* (optional),
        | *lines3d_as_geojson* (optional),
@@ -55,7 +57,9 @@ This job has three different purposes :
      - | *photos*,
        | *segmentation2d*,
        | *point_clouds*/*meshes*
-     - | *lines3d* (optional),
+     - | *segmentation3d* (optional),
+       | *segmented_model_3d* (optional),
+       | *lines3d* (optional),
        | *lines3d_as_3d_tiles* (optional),
        | *lines3d_as_geojson* (optional),
        | *polygons3d* (optional),
