@@ -27,6 +27,7 @@ class JobType(Enum):
     TOUCH_UP_EXPORT = "TouchUpExport"
     TRAINING_S3D = "TrainingS3D"
     TRAINING_O2D = "TrainingO2D"
+    TRAINING_CHANGE_DETECTION = "TrainingChangeDetection"
     WATER_CONSTRAINTS = "WaterConstraints"
     CLEARANCE_CHECKER = "ClearanceChecker"
     CLEARANCE_FOOTPRINT = "ClearanceFootprint"
