@@ -44,6 +44,7 @@ describe("Segmentation3DOutputsSchema", () => {
       objects3D: "id7",
       objects3DAs3DTiles: "id8",
       objects3DAsGeoJSON: "id9",
+      locations3D: "id9b",
       locations3DAsSHP: "id10",
       locations3DAsGeoJSON: "id11",
       lines3D: "id12",

@@ -39,12 +39,15 @@ class Segmentation3DOutputs(BaseModel):
     objects3d_as_geojson: Optional[str] = Field(None, alias="objects3DAsGeoJSON",
                                                 description="Reality data ID (cloud) or local path (on-premise) of 3D objects "
                                                             "as GeoJSON file, objects3d output must be defined")
+    locations3d: Optional[str] = Field(None, alias="locations3D",
+                                       description="Reality data ID (cloud) or local path (on-premise) of ContextScene, "
+                                                   "annotated with embedded 3D locations")
     locations3d_as_shp: Optional[str] = Field(None, alias="locations3DAsSHP",
                                               description="Reality data ID (cloud) or local path (on-premise) of 3D objects locations "
-                                                          "as SHP file, objects3d output must be defined")
+                                                          "as SHP file")
     locations3d_as_geojson: Optional[str] = Field(None, alias="locations3DAsGeoJSON",
                                                   description="Reality data ID (cloud) or local path (on-premise) of 3D objects locations "
-                                                              "as GeoJSON file, objects3d output must be defined")
+                                                              "as GeoJSON file")
     lines3d: Optional[str] = Field(None, alias="lines3D",
                                    description="Reality data ID (cloud) or local path (on-premise) of ContextScene, "
                                                "annotated with embedded 3D lines")
@@ -71,6 +74,7 @@ class Segmentation3DOutputsCreate(Enum):
     OBJECTS3D = "objects3D"
     OBJECTS3D_AS_3DTILES = "objects3DAs3DTiles"
     OBJECTS3D_AS_GEOJSON = "objects3DAsGeoJSON"
+    LOCATIONS3D = "locations3D"
     LOCATIONS3D_AS_SHP = "locations3DAsSHP"
     LOCATIONS3D_AS_GEOJSON = "locations3DAsGeoJSON"
     LINES3D = "lines3D"

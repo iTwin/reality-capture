@@ -323,11 +323,13 @@ class TestJobValidator:
                 "model3D": "mfid",
             },
             "outputs": {
-                "segmentation3D": "s3did"
+                "segmentation3D": "s3did",
+                "locations3D": "loc3did",
             }
         }
         job = Job(**j)
         assert isinstance(job.specifications, Segmentation3DSpecifications)
+        assert job.specifications.outputs.locations3d == "loc3did"
 
     def test_validation_sortho(self):
         j = self.j_base.copy()
