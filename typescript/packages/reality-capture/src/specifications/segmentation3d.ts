@@ -6,6 +6,7 @@ export enum Segmentation3DOutputsCreate {
   OBJECTS3D = "objects3D",
   OBJECTS3D_AS_3DTILES = "objects3DAs3DTiles",
   OBJECTS3D_AS_GEOJSON = "objects3DAsGeoJSON",
+  LOCATIONS3D = "locations3D",
   LOCATIONS3D_AS_SHP = "locations3DAsSHP",
   LOCATIONS3D_AS_GEOJSON = "locations3DAsGeoJSON",
   LINES3D = "lines3D",
@@ -72,17 +73,23 @@ export const Segmentation3DOutputsSchema = z.object({
     .describe(
       "Reality data id of 3D objects as GeoJSON file, objects3d output must be defined",
     ),
+  locations3D: z
+    .string()
+    .optional()
+    .describe(
+      "Reality data id of ContextScene, annotated with embedded 3D locations",
+    ),
   locations3DAsSHP: z
     .string()
     .optional()
     .describe(
-      "Reality data id of 3D objects locations as SHP file, objects3d output must be defined",
+      "Reality data id of 3D objects locations as SHP file",
     ),
   locations3DAsGeoJSON: z
     .string()
     .optional()
     .describe(
-      "Reality data id of 3D objects locations as GeoJSON file, objects3d output must be defined",
+      "Reality data id of 3D objects locations as GeoJSON file",
     ),
   lines3D: z
     .string()
